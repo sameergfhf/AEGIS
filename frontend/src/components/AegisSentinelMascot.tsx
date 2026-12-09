@@ -77,11 +77,11 @@ export default function AegisSentinelMascot({
 }: AegisSentinelMascotProps) {
   const prefersReducedMotion = useReducedMotion();
   const [activePromptId, setActivePromptId] = useState<string>(SECURITY_PROMPTS[0].id);
-  const [pupilOffset, setPupilOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [visorOffset, setVisorOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const visorGroupRef = useRef<SVGGElement | null>(null);
+  const pupilGroupRef = useRef<SVGGElement | null>(null);
 
-  // Smoothly track cursor across viewport: both visor and pupils shift with natural parallax
+  // Smoothly track cursor across viewport via direct SVG transform updates (zero React re-renders per frame)
   useEffect(() => {
     if (prefersReducedMotion) return;
     let animId: number;
@@ -93,6 +93,7 @@ export default function AegisSentinelMascot({
     let curPupilY = 0;
     let curVisorX = 0;
     let curVisorY = 0;
+    let lastTransform = '';
 
     const handleMouseMove = (e: MouseEvent) => {
       const svg = svgRef.current;
@@ -105,7 +106,6 @@ export default function AegisSentinelMascot({
       const dy = e.clientY - visorCenterY;
       const dist = Math.hypot(dx, dy);
 
-      // Clamp limits to prevent clipping or detaching cleanly inside bounds
       const maxPupilX = 5.5;
       const maxPupilY = 3.2;
       const maxVisorX = 2.4;
@@ -127,19 +127,22 @@ export default function AegisSentinelMascot({
       curVisorX += (targetVisorX - curVisorX) * 0.14;
       curVisorY += (targetVisorY - curVisorY) * 0.14;
 
-      setPupilOffset({
-        x: Math.round(curPupilX * 100) / 100,
-        y: Math.round(curPupilY * 100) / 100,
-      });
-      setVisorOffset({
-        x: Math.round(curVisorX * 100) / 100,
-        y: Math.round(curVisorY * 100) / 100,
-      });
+      const px = Math.round(curPupilX * 100) / 100;
+      const py = Math.round(curPupilY * 100) / 100;
+      const vx = Math.round(curVisorX * 100) / 100;
+      const vy = Math.round(curVisorY * 100) / 100;
+      const signature = `${vx},${vy}|${px},${py}`;
+
+      if (signature !== lastTransform) {
+        lastTransform = signature;
+        visorGroupRef.current?.setAttribute('transform', `translate(${vx}, ${vy})`);
+        pupilGroupRef.current?.setAttribute('transform', `translate(${px}, ${py})`);
+      }
 
       animId = requestAnimationFrame(updateEyeGaze);
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     animId = requestAnimationFrame(updateEyeGaze);
 
     return () => {
@@ -190,9 +193,8 @@ export default function AegisSentinelMascot({
                     ? 'border-forest bg-paper shadow-sm ring-2 ring-forest/30'
                     : 'border-line bg-paper/90 hover:border-forest/50'
                 }`}
-                aria-label={`Ask: ${prompt.question}`}
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest/10 text-forest">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest/10 text-forest" aria-hidden="true">
                   <Icon className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -200,6 +202,7 @@ export default function AegisSentinelMascot({
                     {prompt.question}
                   </span>
                   <span className="block font-mono text-[10px] text-muted mt-0.5">
+                    <span className="sr-only"> — </span>
                     {prompt.badge}
                   </span>
                 </div>
@@ -276,7 +279,7 @@ export default function AegisSentinelMascot({
               />
 
               {/* Glowing Curved Visor Eye Socket (Tracks Cursor with Subtle Parallax) */}
-              <g transform={`translate(${visorOffset.x}, ${visorOffset.y})`}>
+              <g ref={visorGroupRef}>
                 <path
                   d="M74 88C74 81 85 76 100 76C115 76 126 81 126 88C126 95 115 100 100 100C85 100 74 95 74 88Z"
                   fill="url(#visorGrad)"
@@ -285,7 +288,7 @@ export default function AegisSentinelMascot({
               </g>
 
               {/* Eye Pupils / Friendly Glint (Tracks Cursor inside Visor) */}
-              <g transform={`translate(${pupilOffset.x}, ${pupilOffset.y})`}>
+              <g ref={pupilGroupRef}>
                 <ellipse cx="92" cy="88" rx="4.5" ry="5.5" fill="#FFFFFF" />
                 <ellipse cx="108" cy="88" rx="4.5" ry="5.5" fill="#FFFFFF" />
                 <circle cx="94" cy="86" r="1.5" fill="#080C14" />
@@ -318,9 +321,8 @@ export default function AegisSentinelMascot({
                     ? 'border-forest bg-paper shadow-sm ring-2 ring-forest/30'
                     : 'border-line bg-paper/90 hover:border-forest/50'
                 }`}
-                aria-label={`Ask: ${prompt.question}`}
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest/10 text-forest">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest/10 text-forest" aria-hidden="true">
                   <Icon className="h-4.5 w-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -328,6 +330,7 @@ export default function AegisSentinelMascot({
                     {prompt.question}
                   </span>
                   <span className="block font-mono text-[10px] text-muted mt-0.5">
+                    <span className="sr-only"> — </span>
                     {prompt.badge}
                   </span>
                 </div>

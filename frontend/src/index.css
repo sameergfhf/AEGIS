@@ -93,8 +93,10 @@
   --nooks-line: #E7E2D8;
   --nooks-line-strong: #D6CEBE;
   --nooks-forest: #1F3D2B;
+  --nooks-forest-text: #1F3D2B;
   --nooks-forest-hover: #2B523A;
   --nooks-terracotta: #C85A32;
+  --nooks-terracotta-text: #A63E18;
   --nooks-terracotta-hover: #B54F2B;
   --nooks-terracotta-glow: rgba(200, 90, 50, 0.16);
   --nooks-sage: #3E5B49;
@@ -160,12 +162,14 @@
   --nooks-elevated: #24201D;
   --nooks-ink: #F5F2EB;
   --nooks-muted: #A8A29E;
-  --nooks-faint: #78716C;
+  --nooks-faint: #9C968F;
   --nooks-line: #2E2925;
   --nooks-line-strong: #3F3934;
   --nooks-forest: #2E583F;
+  --nooks-forest-text: #5AC78A;
   --nooks-forest-hover: #3B6F50;
   --nooks-terracotta: #E06D44;
+  --nooks-terracotta-text: #EC845E;
   --nooks-terracotta-hover: #EA7D56;
   --nooks-terracotta-glow: rgba(224, 109, 68, 0.22);
   --nooks-sage: #5A7E68;
@@ -389,8 +393,8 @@ a.aegis-focus-ring {
 .site-links a {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  padding: 6px 4px;
+  min-height: 44px;
+  padding: 6px 6px;
   color: var(--nooks-muted);
   font-size: 13.5px;
   font-weight: 550;
@@ -399,7 +403,7 @@ a.aegis-focus-ring {
   transition: color 0.15s ease;
 }
 .site-links a:hover {
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
 }
 .site-actions {
   display: flex;
@@ -481,7 +485,7 @@ a.aegis-focus-ring {
   border-radius: 99px;
   border: 1px solid rgba(200, 90, 50, 0.25);
   background: rgba(200, 90, 50, 0.06);
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 750;
@@ -584,7 +588,8 @@ a.aegis-focus-ring {
   font-size: 12.5px;
 }
 .home-example-row button {
-  padding: 5px 12px;
+  min-height: 40px;
+  padding: 6px 14px;
   border: 1px solid var(--nooks-line);
   border-radius: 99px;
   background: var(--nooks-elevated);
@@ -596,7 +601,7 @@ a.aegis-focus-ring {
 }
 .home-example-row button:hover {
   border-color: var(--nooks-terracotta);
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
 }
 .home-assurance {
   display: flex;
@@ -750,18 +755,18 @@ a.aegis-focus-ring {
   height: 22px;
   border-radius: 50%;
   background: rgba(31, 61, 43, 0.1);
-  color: var(--nooks-forest);
+  color: var(--nooks-forest-text);
 }
 .home-check-status.warn {
   background: rgba(200, 90, 50, 0.14);
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
 }
 .home-check-row strong {
   margin-left: auto;
   font-size: 12.5px;
 }
-.home-check-row strong.good { color: var(--nooks-forest); }
-.home-check-row strong.warn { color: var(--nooks-terracotta); }
+.home-check-row strong.good { color: var(--nooks-forest-text); }
+.home-check-row strong.warn { color: var(--nooks-terracotta-text); }
 .home-preview-note {
   margin-top: 16px;
   padding: 14px 16px;
@@ -775,7 +780,7 @@ a.aegis-focus-ring {
   font-size: 10.5px;
   font-weight: 750;
   letter-spacing: 0.08em;
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
 }
 .home-preview-note p {
   margin: 4px 0 0;
@@ -839,7 +844,7 @@ a.aegis-focus-ring {
   text-align: center;
 }
 .home-section-kicker {
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.14em;
@@ -877,7 +882,7 @@ a.aegis-focus-ring {
   box-shadow: var(--nooks-shadow-lg);
 }
 .home-pillar-number {
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
   font-size: 32px;
   font-weight: 400;
   font-family: var(--font-serif);
@@ -890,7 +895,7 @@ a.aegis-focus-ring {
   margin: 16px 0 14px;
   border-radius: 50%;
   background: var(--nooks-elevated);
-  color: var(--nooks-forest);
+  color: var(--nooks-forest-text);
 }
 .home-pillar-card h3 {
   margin: 0 0 10px;
@@ -1021,7 +1026,7 @@ a.aegis-focus-ring {
   font-size: 44px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--nooks-forest);
+  color: var(--nooks-forest-text);
 }
 .home-report-score-line strong span {
   font-size: 20px;
@@ -1031,8 +1036,8 @@ a.aegis-focus-ring {
 .home-report-grade {
   padding: 6px 14px;
   border-radius: 99px;
-  background: rgba(31, 61, 43, 0.1);
-  color: var(--nooks-forest);
+  background: color-mix(in srgb, var(--nooks-forest-text) 12%, transparent);
+  color: var(--nooks-forest-text);
   font-size: 13px;
   font-weight: 700;
 }
@@ -1058,10 +1063,11 @@ a.aegis-focus-ring {
 .home-report-card a {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 8px;
   font-size: 14px;
   font-weight: 650;
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
   text-decoration: none;
 }
 .home-report-card a:hover {
@@ -1108,7 +1114,7 @@ a.aegis-focus-ring {
   font-size: 56px;
   font-weight: 500;
   letter-spacing: -0.03em;
-  color: var(--nooks-forest);
+  color: var(--nooks-forest-text);
 }
 .home-estimator-score strong span {
   font-size: 24px;
@@ -1118,8 +1124,8 @@ a.aegis-focus-ring {
 .home-estimator-grade {
   padding: 6px 14px;
   border-radius: 99px;
-  background: rgba(31, 61, 43, 0.1);
-  color: var(--nooks-forest);
+  background: color-mix(in srgb, var(--nooks-forest-text) 12%, transparent);
+  color: var(--nooks-forest-text);
   font-size: 13.5px;
   font-weight: 700;
 }
@@ -1197,7 +1203,7 @@ a.aegis-focus-ring {
   font-style: normal;
   font-size: 13px;
   font-weight: 700;
-  color: var(--nooks-terracotta);
+  color: var(--nooks-terracotta-text);
   font-family: var(--font-mono);
 }
 
@@ -1265,6 +1271,9 @@ a.aegis-focus-ring {
   text-align: center;
   background: #1C1917;
   color: #FAF8F5;
+}
+.home-final-cta .home-section-kicker {
+  color: #EC845E;
 }
 :root[data-theme="dark"] .home-final-cta {
   background: #12100E;
@@ -1353,14 +1362,14 @@ a.aegis-focus-ring {
 .home-footer a {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 2px;
   color: inherit;
   text-decoration: none;
   transition: color 0.15s ease;
 }
 .home-footer a:hover {
-  color: var(--nooks-terracotta);
+  color: #EC845E;
 }
 
 @media (max-width: 960px) {

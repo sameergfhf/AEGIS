@@ -43,6 +43,32 @@ export function saveIdentityKeyPair(userId: string, pair: StoredIdentityKeyPair)
   }
 }
 
+export function clearAllE2EEKeys(userId?: string): void {
+  if (!storageAvailable()) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < globalThis.localStorage.length; i += 1) {
+      const key = globalThis.localStorage.key(i);
+      if (!key) continue;
+      if (userId) {
+        if (
+          key === `${IDENTITY_KEY_PREFIX}${userId}` ||
+          key.startsWith(`${WORKSPACE_KEY_PREFIX}${userId}_`)
+        ) {
+          keysToRemove.push(key);
+        }
+      } else if (key.startsWith(IDENTITY_KEY_PREFIX) || key.startsWith(WORKSPACE_KEY_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      globalThis.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export async function getOrCreateIdentityKeyPair(userId: string): Promise<StoredIdentityKeyPair> {
   if (storageAvailable()) {
     try {

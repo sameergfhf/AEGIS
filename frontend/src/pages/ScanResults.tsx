@@ -1,5 +1,5 @@
 // src/pages/ScanResults.tsx — Security scan evaluation view
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Download,
@@ -29,13 +29,14 @@ import { useScan } from '../hooks/useScan';
 import { downloadReport, createScan, explainFinding, getErrorMessage } from '../services/api';
 import ScoreCard from '../components/ScoreCard';
 import TestResultCard from '../components/TestResultCard';
-import LatencyChart from '../components/LatencyChart';
-import FlowDiagram from '../components/FlowDiagram';
-import FindingsChart from '../components/FindingsChart';
 import RequestInspector from '../components/RequestInspector';
 import ApiCategoryPanel from '../components/ApiCategoryPanel';
 import SecurityHeadersMatrix from '../components/SecurityHeadersMatrix';
 import { Button, SeverityBadge, Badge, Spinner, Modal } from '../components/ui';
+
+const LatencyChart = lazy(() => import('../components/LatencyChart'));
+const FlowDiagram = lazy(() => import('../components/FlowDiagram'));
+const FindingsChart = lazy(() => import('../components/FindingsChart'));
 
 const TEST_ORDER = ['tls', 'headers', 'leakage', 'reputation'] as const;
 
@@ -474,17 +475,33 @@ export default function ScanResults() {
             ) : null}
 
             {visualizations ? (
-              <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
-                <LatencyChart latency={visualizations.latency} />
-                <FindingsChart
-                  findingsBySeverity={visualizations.findings_by_severity}
-                  findings={findings}
-                />
-              </div>
+              <Suspense
+                fallback={
+                  <div className="flex min-h-48 items-center justify-center rounded-xl border border-line bg-paper p-6">
+                    <Spinner size="md" label="Loading telemetry charts" />
+                  </div>
+                }
+              >
+                <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+                  <LatencyChart latency={visualizations.latency} />
+                  <FindingsChart
+                    findingsBySeverity={visualizations.findings_by_severity}
+                    findings={findings}
+                  />
+                </div>
+              </Suspense>
             ) : null}
 
             {/* API Behavior Flow — Always Visibly Rendered with Request Lifecycle Node Diagram */}
-            <FlowDiagram flow={visualizations?.flow ?? { nodes: [], edges: [] }} />
+            <Suspense
+              fallback={
+                <div className="flex min-h-60 items-center justify-center rounded-xl border border-line bg-paper p-6">
+                  <Spinner size="md" label="Loading behaviour flow diagram" />
+                </div>
+              }
+            >
+              <FlowDiagram flow={visualizations?.flow ?? { nodes: [], edges: [] }} />
+            </Suspense>
           </section>
 
           {/* Disclosed Findings & Remediation — Always Visibly Rendered */}

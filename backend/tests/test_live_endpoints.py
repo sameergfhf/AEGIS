@@ -1,8 +1,18 @@
-import pytest
-import httpx
 import asyncio
+import os
 
-BASE_URL = "http://localhost:8000/api"
+import httpx
+import pytest
+
+BASE_URL = os.getenv("AEGIS_LIVE_API_BASE_URL", "http://localhost:8000/api")
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        os.getenv("AEGIS_RUN_LIVE_TESTS") != "1",
+        reason="Live endpoint tests require a running server (set AEGIS_RUN_LIVE_TESTS=1).",
+    ),
+]
 
 @pytest.mark.asyncio
 async def test_live_health():

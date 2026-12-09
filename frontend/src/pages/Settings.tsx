@@ -77,6 +77,14 @@ const ENV_VARIABLES: EnvVarDoc[] = [
       'Enforces fairness per client IP to safeguard both scanner compute and target web services.',
   },
   {
+    key: 'REDIS_URL',
+    label: 'Distributed Redis Cache & Pub/Sub URL',
+    defaultVal: '(In-memory fallback if blank)',
+    category: 'Performance',
+    description:
+      'Enables shared Redis caching, rate limiting, OpenAPI spec persistence, and multi-worker WebSocket chat Pub/Sub.',
+  },
+  {
     key: 'REPORT_RETENTION_DAYS',
     label: 'Historical Log Retention',
     defaultVal: '30',
@@ -271,7 +279,11 @@ export default function Settings() {
       rows: [
         { label: 'Binding port', value: '127.0.0.1:8000' },
         { label: 'Version', value: `v${health?.version || '1.0.0'}`, accent: true },
-        { label: 'Worker', value: 'Uvicorn asyncio' },
+        {
+          label: 'Cache & Pub/Sub',
+          value: health?.cache_backend === 'redis' ? 'Redis (distributed)' : 'In-memory fallback',
+          safe: health?.cache_backend === 'redis',
+        },
       ],
     },
     {

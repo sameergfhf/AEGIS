@@ -1,5 +1,7 @@
 // src/services/workspaceService.ts — Native Team, Invitations, Projects, APIs, Incidents, Tasks & E2EE WebSocket Chat
 import axios from 'axios';
+import { buildWebSocketApiBase, getApiBaseUrl } from '../lib/apiBase';
+import { coalescedGet } from '../lib/inFlight';
 import type {
   Workspace,
   WorkspaceApi,
@@ -16,7 +18,7 @@ import type {
 } from '../types';
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: getApiBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -42,7 +44,7 @@ export function explainWorkspaceError(error: unknown): string {
 
 export async function fetchUserWorkspaces(): Promise<Workspace[]> {
   try {
-    const { data } = await api.get<Workspace[]>('/workspaces');
+    const data = await coalescedGet<Workspace[]>(api, '/workspaces');
     return data || [];
   } catch (err) {
     console.error('Failed to load workspaces:', err);
@@ -69,7 +71,7 @@ export async function deleteWorkspace(workspaceId: string): Promise<void> {
 
 export async function fetchWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
   try {
-    const { data } = await api.get<WorkspaceMember[]>(`/workspaces/${workspaceId}/members`);
+    const data = await coalescedGet<WorkspaceMember[]>(api, `/workspaces/${workspaceId}/members`);
     return data || [];
   } catch {
     return [];
@@ -106,7 +108,7 @@ export async function removeWorkspaceMember(memberId: string, workspaceId?: stri
 
 export async function fetchUserInvitations(): Promise<WorkspaceInvitation[]> {
   try {
-    const { data } = await api.get<WorkspaceInvitation[]>('/workspaces/invitations');
+    const data = await coalescedGet<WorkspaceInvitation[]>(api, '/workspaces/invitations');
     return data || [];
   } catch {
     return [];
@@ -124,7 +126,7 @@ export async function declineWorkspaceInvitation(invitationId: string): Promise<
 // ── Projects & APIs ───────────────────────────────────────────────────────────
 
 export async function fetchWorkspaceProjects(workspaceId: string): Promise<WorkspaceProject[]> {
-  const { data } = await api.get<WorkspaceProject[]>(`/workspaces/${workspaceId}/projects`);
+  const data = await coalescedGet<WorkspaceProject[]>(api, `/workspaces/${workspaceId}/projects`);
   return data || [];
 }
 
@@ -149,7 +151,7 @@ export async function updateWorkspaceProject(
 }
 
 export async function fetchWorkspaceApis(workspaceId: string): Promise<WorkspaceApi[]> {
-  const { data } = await api.get<WorkspaceApi[]>(`/workspaces/${workspaceId}/apis`);
+  const data = await coalescedGet<WorkspaceApi[]>(api, `/workspaces/${workspaceId}/apis`);
   return data || [];
 }
 
@@ -194,7 +196,7 @@ export async function deleteWorkspaceApi(workspaceId: string, apiId: string): Pr
 // ── Incidents ─────────────────────────────────────────────────────────────────
 
 export async function fetchWorkspaceIncidents(workspaceId: string): Promise<WorkspaceIncident[]> {
-  const { data } = await api.get<WorkspaceIncident[]>(`/workspaces/${workspaceId}/incidents`);
+  const data = await coalescedGet<WorkspaceIncident[]>(api, `/workspaces/${workspaceId}/incidents`);
   return data || [];
 }
 
@@ -241,7 +243,7 @@ export async function addWorkspaceIncidentComment(
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
 export async function fetchWorkspaceTasks(workspaceId: string): Promise<WorkspaceTask[]> {
-  const { data } = await api.get<WorkspaceTask[]>(`/workspaces/${workspaceId}/tasks`);
+  const data = await coalescedGet<WorkspaceTask[]>(api, `/workspaces/${workspaceId}/tasks`);
   return data || [];
 }
 
@@ -299,8 +301,7 @@ export function subscribeToWorkspaceTasks(workspaceId: string, callback: () => v
 // ── E2EE Keys & Real-Time Briefing Chat ───────────────────────────────────────
 
 export async function fetchMyE2EEIdentity(): Promise<{ public_key: string | null; encrypted_backup: string | null }> {
-  const { data } = await api.get<{ public_key: string | null; encrypted_backup: string | null }>('/workspaces/e2ee/me');
-  return data;
+  return coalescedGet<{ public_key: string | null; encrypted_backup: string | null }>(api, '/workspaces/e2ee/me');
 }
 
 export async function upsertMyE2EEIdentity(
@@ -315,8 +316,7 @@ export async function upsertMyE2EEIdentity(
 }
 
 export async function fetchWorkspaceE2EEKeys(workspaceId: string): Promise<WorkspaceKeysResponse> {
-  const { data } = await api.get<WorkspaceKeysResponse>(`/workspaces/${workspaceId}/e2ee/keys`);
-  return data;
+  return coalescedGet<WorkspaceKeysResponse>(api, `/workspaces/${workspaceId}/e2ee/keys`);
 }
 
 export async function uploadWorkspaceE2EEKeys(
@@ -336,7 +336,7 @@ export async function uploadWorkspaceE2EEKeys(
 }
 
 export async function fetchWorkspaceMessages(workspaceId: string, after?: string): Promise<WorkspaceMessage[]> {
-  const { data } = await api.get<WorkspaceMessage[]>(`/workspaces/${workspaceId}/messages`, {
+  const data = await coalescedGet<WorkspaceMessage[]>(api, `/workspaces/${workspaceId}/messages`, {
     params: after ? { after } : undefined,
   });
   return data || [];
@@ -405,12 +405,11 @@ export interface WorkspaceChatSocket {
 export function buildWorkspaceWebSocketUrl(
   workspaceId: string,
   token: string,
-  loc: Pick<Location, 'protocol' | 'host'> = typeof window !== 'undefined'
-    ? window.location
-    : { protocol: 'http:', host: 'localhost:3000' },
+  loc?: Pick<Location, 'protocol' | 'host'>,
+  configuredBaseUrl?: string,
 ): string {
-  const protocol = loc.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${loc.host}/api/workspaces/${workspaceId}/ws?token=${encodeURIComponent(token)}`;
+  const wsBase = buildWebSocketApiBase(loc, configuredBaseUrl);
+  return `${wsBase}/workspaces/${workspaceId}/ws?token=${encodeURIComponent(token)}`;
 }
 
 export function createWorkspaceChatSocket(
@@ -420,10 +419,15 @@ export function createWorkspaceChatSocket(
   let ws: WebSocket | null = null;
   let closedByUser = false;
   let reconnectAttempts = 0;
+  let connectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
   const stopTimers = () => {
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -435,7 +439,11 @@ export function createWorkspaceChatSocket(
   };
 
   const connect = () => {
+    connectTimer = null;
     if (closedByUser) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
     const token = localStorage.getItem('aegis_token');
     if (!token) {
       handlers.onStatusChange?.('disconnected');
@@ -444,25 +452,32 @@ export function createWorkspaceChatSocket(
 
     handlers.onStatusChange?.(reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
 
+    let socket: WebSocket;
     try {
-      ws = new WebSocket(buildWorkspaceWebSocketUrl(workspaceId, token));
+      socket = new WebSocket(buildWorkspaceWebSocketUrl(workspaceId, token));
+      ws = socket;
     } catch {
       handlers.onStatusChange?.('disconnected');
       return;
     }
 
-    ws.onopen = () => {
+    socket.onopen = () => {
+      if (closedByUser || ws !== socket) {
+        socket.close(1000, 'Client closed');
+        return;
+      }
       reconnectAttempts = 0;
       handlers.onStatusChange?.('connected');
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       heartbeatTimer = setInterval(() => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping' }));
+        if (!closedByUser && ws === socket && socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: 'ping' }));
         }
       }, 25_000);
     };
 
-    ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (closedByUser || ws !== socket) return;
       try {
         const data = JSON.parse(event.data);
         switch (data.type) {
@@ -512,7 +527,10 @@ export function createWorkspaceChatSocket(
       }
     };
 
-    ws.onclose = (event) => {
+    socket.onclose = (event) => {
+      if (ws === socket) {
+        ws = null;
+      }
       stopTimers();
       if (closedByUser) {
         handlers.onStatusChange?.('disconnected');
@@ -529,7 +547,12 @@ export function createWorkspaceChatSocket(
     };
   };
 
-  connect();
+  // Defer opening by one macrotask so React StrictMode's immediate mount/cleanup
+  // does not open and abort a WebSocket mid-handshake.
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('aegis_token')) {
+    handlers.onStatusChange?.('connecting');
+  }
+  connectTimer = setTimeout(connect, 0);
 
   const onBrowserOnline = () => {
     if (!closedByUser && (!ws || ws.readyState !== WebSocket.OPEN)) {
@@ -543,7 +566,7 @@ export function createWorkspaceChatSocket(
   }
 
   const sendPayload = (payload: Record<string, unknown>): boolean => {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (closedByUser || !ws || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(payload));
     return true;
   };
@@ -565,7 +588,7 @@ export function createWorkspaceChatSocket(
     sendRead: (messageIds) => sendPayload({ type: 'read', message_ids: messageIds }),
     sendDelete: (messageId) => sendPayload({ type: 'delete', message_id: messageId }),
     sendKeyRequest: (publicKey) => sendPayload({ type: 'e2ee_key_request', public_key: publicKey }),
-    isConnected: () => Boolean(ws && ws.readyState === WebSocket.OPEN),
+    isConnected: () => !closedByUser && Boolean(ws && ws.readyState === WebSocket.OPEN),
     close: () => {
       closedByUser = true;
       stopTimers();
@@ -573,8 +596,15 @@ export function createWorkspaceChatSocket(
         window.removeEventListener('online', onBrowserOnline);
       }
       if (ws) {
-        ws.close();
-        ws = null;
+        const socket = ws;
+        if (socket.readyState === WebSocket.OPEN) {
+          ws = null;
+          socket.close(1000, 'Client closed');
+        } else if (socket.readyState !== WebSocket.CONNECTING) {
+          ws = null;
+        }
+        // When CONNECTING, onopen will close cleanly once the handshake finishes
+        // instead of triggering an abrupt ECONNABORTED socket reset.
       }
       handlers.onStatusChange?.('disconnected');
     },

@@ -22,9 +22,11 @@ import yaml
 from app.config import get_settings
 from app.schemas import EndpointInfo, SpecAnalysisOut
 from app.security.url_validation import resolve_and_validate, URLValidationError
+from app.services.cache_service import cache
 
 settings = get_settings()
 _MAX_SPEC_BYTES = 2_097_152  # 2 MB
+_SPEC_CACHE_TTL_SECONDS = 3600
 
 # ── Spec cache ──────────────────────────────────────────────────────────────────
 # Maps spec_id → {"raw": dict, "analysis": SpecAnalysisOut}
@@ -33,19 +35,49 @@ _spec_cache: OrderedDict[str, Dict[str, Any]] = OrderedDict()
 
 
 def _cache_spec(spec_id: str, raw: Dict[str, Any], analysis: SpecAnalysisOut) -> None:
-    """Store spec in cache, evicting the oldest entry if necessary."""
+    """Store spec in local L1 cache, evicting the oldest entry if necessary."""
     _spec_cache[spec_id] = {"raw": raw, "analysis": analysis}
     _spec_cache.move_to_end(spec_id)
     if len(_spec_cache) > MAX_CACHED_SPECS:
         _spec_cache.popitem(last=False)
 
 
+async def cache_spec_async(spec_id: str, raw: Dict[str, Any], analysis: SpecAnalysisOut) -> None:
+    """Store spec in local cache and Redis (when configured)."""
+    _cache_spec(spec_id, raw, analysis)
+    await cache.set_json(
+        f"openapi:spec:{spec_id}",
+        {"raw": raw, "analysis": analysis.model_dump(mode="json")},
+        ttl_seconds=_SPEC_CACHE_TTL_SECONDS,
+    )
+
+
 def get_cached_spec(spec_id: str) -> Optional[Dict[str, Any]]:
-    """Return cached spec entry or None if not found / expired."""
+    """Return cached spec entry from local cache or None if not found."""
     entry = _spec_cache.get(spec_id)
     if entry:
         _spec_cache.move_to_end(spec_id)
     return entry
+
+
+async def get_cached_spec_async(spec_id: str) -> Optional[Dict[str, Any]]:
+    """Return cached spec entry from local L1 cache or distributed Redis cache."""
+    entry = get_cached_spec(spec_id)
+    if entry is not None:
+        return entry
+    cached_payload = await cache.get_json(f"openapi:spec:{spec_id}")
+    if not isinstance(cached_payload, dict):
+        return None
+    raw = cached_payload.get("raw")
+    analysis_data = cached_payload.get("analysis")
+    if not isinstance(raw, dict) or not isinstance(analysis_data, dict):
+        return None
+    try:
+        analysis = SpecAnalysisOut(**analysis_data)
+    except Exception:
+        return None
+    _cache_spec(spec_id, raw, analysis)
+    return {"raw": raw, "analysis": analysis}
 
 
 def find_operation(
@@ -222,19 +254,19 @@ async def analyze_url(spec_url: str) -> SpecAnalysisOut:
         resp.raise_for_status()
         content = resp.content[:_MAX_SPEC_BYTES].decode("utf-8", errors="replace")
 
-    return _parse_from_text(content, normalized_url)
+    return await _parse_from_text_async(content, normalized_url)
 
 
-def analyze_upload(content: bytes, filename: str) -> SpecAnalysisOut:
+async def analyze_upload(content: bytes, filename: str) -> SpecAnalysisOut:
     """Parse an uploaded spec file (JSON or YAML)."""
     if len(content) > _MAX_SPEC_BYTES:
         raise ValueError("Uploaded spec file exceeds 2 MB size limit.")
     text = content.decode("utf-8", errors="replace")
-    return _parse_from_text(text, filename)
+    return await _parse_from_text_async(text, filename)
 
 
-def _parse_from_text(text: str, source: str) -> SpecAnalysisOut:  # noqa: D401
-    """Parse JSON or YAML spec text."""
+def _parse_from_text(text: str, source: str, *, cache_result: bool = True) -> tuple[Dict[str, Any], SpecAnalysisOut]:  # noqa: D401
+    """Parse JSON or YAML spec text into (raw_dict, analysis)."""
     trimmed = text.strip()
     if (
         trimmed.startswith("<!DOCTYPE")
@@ -261,4 +293,11 @@ def _parse_from_text(text: str, source: str) -> SpecAnalysisOut:  # noqa: D401
         raise ValueError("Specification could not be parsed as a JSON or YAML object.")
 
     spec_url = source if source.startswith("http://") or source.startswith("https://") else None
-    return _parse_spec(data, spec_url=spec_url)
+    analysis = _parse_spec(data, cache=cache_result, spec_url=spec_url)
+    return data, analysis
+
+
+async def _parse_from_text_async(text: str, source: str) -> SpecAnalysisOut:
+    raw, analysis = _parse_from_text(text, source, cache_result=False)
+    await cache_spec_async(analysis.spec_id, raw, analysis)
+    return analysis

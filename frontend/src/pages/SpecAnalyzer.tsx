@@ -91,6 +91,10 @@ function EndpointRow({
           className="w-full shrink-0 sm:w-auto"
         >
           Test endpoint
+          <span className="sr-only">
+            {' '}
+            {endpoint.method} {endpoint.path}
+          </span>
         </Button>
       </div>
 

@@ -290,6 +290,8 @@ export default function WorkspaceTasks() {
 
           <div className="flex flex-wrap items-center gap-2">
             <select
+              id="tasks-filter-status"
+              name="tasks-filter-status"
               aria-label="Filter tasks by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | WorkspaceTask['status'])}
@@ -304,6 +306,8 @@ export default function WorkspaceTasks() {
             </select>
 
             <select
+              id="tasks-filter-priority"
+              name="tasks-filter-priority"
               aria-label="Filter tasks by priority"
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value as 'all' | WorkspaceTask['priority'])}
@@ -378,6 +382,8 @@ export default function WorkspaceTasks() {
 
                     <div className="flex items-center gap-2">
                       <select
+                        id={`task-status-${task.id}`}
+                        name={`task-status-${task.id}`}
                         aria-label={`Status for ${task.title}`}
                         disabled={!canModifyTasks}
                         value={task.status}

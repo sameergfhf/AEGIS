@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from 'react';
 import axios from 'axios';
+import { buildApiUrl } from '../lib/apiBase';
+import { coalesceInFlight } from '../lib/inFlight';
+import { clearAllE2EEKeys } from '../lib/e2ee';
 
 export interface AuthUser {
   id: string;
@@ -59,6 +62,13 @@ function formatUser(rawUser: any): AuthUser {
   };
 }
 
+function clearClientSessionStorage(): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem('aegis_token');
+  localStorage.removeItem('aegis_active_workspace_id');
+  clearAllE2EEKeys();
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -68,16 +78,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchCurrentUser = useCallback(async (token: string, throwOnError = false) => {
     const reqId = ++requestIdRef.current;
     try {
-      const res = await axios.get('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 10_000,
+      const data = await coalesceInFlight(`auth:me:${token}`, async () => {
+        const res = await axios.get(buildApiUrl('/auth/me'), {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 10_000,
+        });
+        return res.data;
       });
       if (reqId !== requestIdRef.current) return;
-      setUser(formatUser(res.data));
+      setUser(formatUser(data));
       setSession({ access_token: token });
     } catch (err) {
       if (reqId === requestIdRef.current) {
-        localStorage.removeItem('aegis_token');
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        if (status === 401 || status === 403) {
+          clearClientSessionStorage();
+        } else {
+          localStorage.removeItem('aegis_token');
+        }
         setUser(null);
         setSession(null);
       }
@@ -111,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (email: string, password: string) => {
     requestIdRef.current += 1;
-    const res = await axios.post('/api/auth/signin', { email, password }, { timeout: 15_000 });
+    const res = await axios.post(buildApiUrl('/auth/signin'), { email, password }, { timeout: 15_000 });
     const { access_token, user: rawUser } = res.data;
     localStorage.setItem('aegis_token', access_token);
     setSession({ access_token });
@@ -121,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUp = useCallback(async (name: string, email: string, password: string) => {
     requestIdRef.current += 1;
-    const res = await axios.post('/api/auth/signup', { name, email, password }, { timeout: 15_000 });
+    const res = await axios.post(buildApiUrl('/auth/signup'), { name, email, password }, { timeout: 15_000 });
     const { access_token, user: rawUser } = res.data;
     localStorage.setItem('aegis_token', access_token);
     setSession({ access_token });
@@ -139,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     requestIdRef.current += 1;
-    localStorage.removeItem('aegis_token');
+    clearClientSessionStorage();
     setSession(null);
     setUser(null);
     setLoading(false);

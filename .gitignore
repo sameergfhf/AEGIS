@@ -96,3 +96,6 @@ Thumbs.db
 scratch/
 .agents/
 skills-lock.json
+
+.gemini/
+.impeccable/

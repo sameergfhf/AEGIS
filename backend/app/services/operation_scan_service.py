@@ -88,12 +88,11 @@ async def create_operation_scan(
         path param issues, SSRF rejection, destructive without confirmation).
     """
     # ── 1. Look up spec in cache ─────────────────────────────────────────────
-    cache_entry = openapi_service.get_cached_spec(request.spec_id)
+    cache_entry = await openapi_service.get_cached_spec_async(request.spec_id)
     if cache_entry is None:
         raise ValueError(
-            f"Specification '{request.spec_id}' was not found in the server cache. "
-            "Re-import the specification using the API Spec Analyzer, then try again. "
-            "(Specifications are held in memory and are cleared on server restart.)"
+            f"Specification '{request.spec_id}' was not found in the server cache or has expired. "
+            "Re-import the specification using the API Spec Analyzer, then try again."
         )
 
     raw_spec: Dict[str, Any] = cache_entry["raw"]

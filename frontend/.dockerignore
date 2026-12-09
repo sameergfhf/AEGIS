@@ -1,0 +1,10 @@
+.git/
+node_modules/
+dist/
+dist-ssr/
+.oxlint-cache/
+
+.env
+.env.*
+!.env.example
+*.log

@@ -268,5 +268,10 @@ def clear_caches() -> None:
     _provider_domains.clear()
     _category_cache.clear()
     disc_prefix = cache._prefixed("discovery:apisguru:")
-    for key in [k for k in cache._memory if k.startswith(disc_prefix)]:
+    for key in [k for k in list(cache._memory) if k.startswith(disc_prefix)]:
         cache._memory.pop(key, None)
+
+
+async def aclear_caches() -> None:
+    clear_caches()
+    await cache.delete_prefix("discovery:apisguru:")

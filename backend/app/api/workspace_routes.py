@@ -1628,6 +1628,7 @@ async def workspace_chat_websocket(
             event_type = raw.get("type")
 
             if event_type == "ping":
+                await chat_manager.touch_presence(workspace_id, user.id, email, sender_name)
                 await websocket.send_json({"type": "pong"})
                 continue
 
@@ -1681,6 +1682,7 @@ async def workspace_chat_websocket(
                         "client_temp_id": client_temp_id,
                     })
                     continue
+                await chat_manager.touch_presence(workspace_id, user.id, email, sender_name)
                 async with app_db.AsyncSessionLocal() as session:
                     await _create_and_broadcast_message(
                         db=session,

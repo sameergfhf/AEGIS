@@ -147,8 +147,12 @@ export default function LandingPage() {
       setIsScanning(true);
       toast.loading('Initiating scan…', { id: 'scan-toast' });
       const targetWorkspaceId = user && currentWorkspace ? currentWorkspace.id : null;
-      const scan = await createScan(url, 'Triggered from AEGIS landing page', targetWorkspaceId);
+      const [scan] = await Promise.all([
+        createScan(url, 'Triggered from AEGIS landing page', targetWorkspaceId),
+        import('./ScanResults'),
+      ]);
       toast.success('Scan initiated', { id: 'scan-toast' });
+      setIsScanning(false);
       navigate(`/scan/${scan.id}`);
     } catch (err) {
       toast.error(getErrorMessage(err), { id: 'scan-toast', duration: 5000 });
@@ -157,6 +161,7 @@ export default function LandingPage() {
   };
 
   const handleSelectPrompt = (prompt: MascotPrompt) => {
+    void import('./ScanResults');
     setTargetUrl(prompt.sampleUrl);
     const scanSection = document.getElementById('scan');
     if (scanSection) {
@@ -260,8 +265,12 @@ export default function LandingPage() {
                   <Globe size={18} className="text-muted" aria-hidden="true" />
                   <input
                     id={scanInputId}
+                    name="target-url"
                     type="url"
                     value={targetUrl}
+                    onFocus={() => {
+                      void import('./ScanResults');
+                    }}
                     onChange={(event) => setTargetUrl(event.target.value)}
                     placeholder="https://api.example.com/v1"
                     disabled={isScanning}
@@ -282,7 +291,10 @@ export default function LandingPage() {
                   <button
                     key={preset.url}
                     type="button"
-                    onClick={() => setTargetUrl(preset.url)}
+                    onClick={() => {
+                      void import('./ScanResults');
+                      setTargetUrl(preset.url);
+                    }}
                     disabled={isScanning}
                     className="example-pill"
                   >
@@ -500,8 +512,17 @@ export default function LandingPage() {
         <BrandLogo to="/" size="sm" subtitle="API security, made clear" inverted />
         <div>
           <a href="#method">How it works</a>
-          <Link to="/spec">API catalog</Link>
-          <Link to="/settings">System status</Link>
+          {session ? (
+            <>
+              <Link to="/spec">API catalog</Link>
+              <Link to="/settings">System status</Link>
+            </>
+          ) : (
+            <>
+              <a href="#report">Sample report</a>
+              <Link to="/auth">Sign in</Link>
+            </>
+          )}
         </div>
         <span>© {CURRENT_YEAR} AEGIS</span>
       </footer>

@@ -1,6 +1,6 @@
 // src/components/FlowDiagram.tsx ? Professional API Behavior Flow with Dagre auto-layout
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import ReactFlow, {
   Background,
   BackgroundVariant,
@@ -8,10 +8,12 @@ import ReactFlow, {
   MiniMap,
   type Node,
   type Edge,
+  type EdgeProps,
   type NodeProps,
   Handle,
   Position,
   useReactFlow,
+  useStoreApi,
   ReactFlowProvider,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
@@ -287,6 +289,12 @@ const nodeTypes: Record<string, React.ComponentType<NodeProps>> = {
   blocked: StageNode,
   error: StageNode,
   result: StageNode,
+};
+
+const edgeTypes: Record<string, React.ComponentType<EdgeProps>> = {};
+
+const handleReactFlowError = (id: string, message: string) => {
+  if (id !== '002') console.warn(message);
 };
 
 /* --------------------------- Dagre Layout --------------------------------- */
@@ -599,6 +607,7 @@ function FlowDiagramInner({ flow }: Props) {
           nodes={layoutedNodes}
           edges={layoutedEdges}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           onNodeClick={onNodeClick}
           fitView
           fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
@@ -608,9 +617,7 @@ function FlowDiagramInner({ flow }: Props) {
           proOptions={{ hideAttribution: true }}
           edgesFocusable={false}
           nodesConnectable={false}
-          onError={(id, message) => {
-            if (id !== '002') console.warn(message);
-          }}
+          onError={handleReactFlowError}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--color-line)" />
           <Controls
@@ -635,6 +642,19 @@ function FlowDiagramInner({ flow }: Props) {
 }
 
 /* --------------------------- Exported Wrapper ---------------------------- */
+
+/** Registers custom React Flow error filtering before GraphView's first render. */
+function FlowStrictErrorGuard({ children }: { children: React.ReactNode }) {
+  const store = useStoreApi();
+  const [ready, setReady] = useState(false);
+
+  useLayoutEffect(() => {
+    store.setState({ onError: handleReactFlowError });
+    setReady(true);
+  }, [store]);
+
+  return ready ? <>{children}</> : null;
+}
 
 export default function FlowDiagram({ flow }: Props) {
   if (!flow || !flow.nodes || flow.nodes.length === 0) {
@@ -661,7 +681,9 @@ export default function FlowDiagram({ flow }: Props) {
 
   return (
     <ReactFlowProvider>
-      <FlowDiagramInner flow={flow} />
+      <FlowStrictErrorGuard>
+        <FlowDiagramInner flow={flow} />
+      </FlowStrictErrorGuard>
     </ReactFlowProvider>
   );
 }

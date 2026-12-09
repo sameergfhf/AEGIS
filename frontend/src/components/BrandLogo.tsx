@@ -81,6 +81,7 @@ export default function BrandLogo({
             className="brand-subtitle mt-1 hidden truncate font-mono text-[9px] uppercase leading-none xl:block"
             style={{ letterSpacing: '0.2em', color: inverted ? '#A8A29E' : 'var(--color-muted)' }}
           >
+            <span className="sr-only"> </span>
             {subtitle}
           </span>
         ) : null}
@@ -92,7 +93,7 @@ export default function BrandLogo({
 
   if (to) {
     return (
-      <Link to={to} onClick={onClick} className={className} aria-label={`AEGIS${subtitle ? ` — ${subtitle}` : ''}`}>
+      <Link to={to} onClick={onClick} className={className}>
         {inner}
       </Link>
     );

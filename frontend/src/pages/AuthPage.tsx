@@ -3,6 +3,7 @@ import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, User, ArrowLeft, ShieldCheck, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
+import { buildApiUrl } from '../lib/apiBase';
 import BrandLogo from '../components/BrandLogo';
 import { ThemeToggle, SkipLink } from '../components/ui';
 import toast from 'react-hot-toast';
@@ -126,7 +127,7 @@ export default function AuthPage() {
 
   function handleOAuth(provider: 'google' | 'github') {
     setOauthLoading(provider);
-    window.location.href = `/api/auth/oauth/${provider}`;
+    window.location.href = buildApiUrl(`/auth/oauth/${provider}`);
   }
 
   const isSignUp = mode === 'signup';
@@ -161,21 +162,21 @@ export default function AuthPage() {
               Sign in to run probes, keep an auditable history, and coordinate remediation with your team.
             </p>
 
-            <dl className="mt-8 border-t border-line">
+            <ol className="mt-8 list-none border-t border-line p-0">
               {[
                 { n: '01', label: 'Non-destructive probes', detail: 'No fuzzing, no writes, no payloads.' },
                 { n: '02', label: 'SSRF-guarded targets', detail: 'Private and reserved ranges rejected.' },
                 { n: '03', label: 'Evidence-linked findings', detail: 'Every score traces to an observation.' },
               ].map((item) => (
-                <div key={item.n} className="grid grid-cols-[36px_1fr] gap-3 border-b border-line py-3.5">
-                  <dt className="font-mono text-[11px] tracking-[0.1em] text-muted">{item.n}</dt>
+                <li key={item.n} className="grid grid-cols-[36px_1fr] gap-3 border-b border-line py-3.5">
+                  <span className="font-mono text-[11px] tracking-[0.1em] text-muted" aria-hidden="true">{item.n}</span>
                   <div>
-                    <dt className="text-[13.5px] font-medium text-ink">{item.label}</dt>
-                    <dd className="mt-0.5 font-mono text-[11px] leading-relaxed text-muted">{item.detail}</dd>
+                    <p className="text-[13.5px] font-medium text-ink">{item.label}</p>
+                    <p className="mt-0.5 font-mono text-[11px] leading-relaxed text-muted">{item.detail}</p>
                   </div>
-                </div>
+                </li>
               ))}
-            </dl>
+            </ol>
           </div>
 
           <div className="relative z-10 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted">

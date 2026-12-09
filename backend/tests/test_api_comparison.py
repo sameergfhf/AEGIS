@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.database import get_db
 from app.main import app
 from app.models.scan import Scan
 from app.services.api_comparison_service import (
@@ -442,11 +443,31 @@ async def test_comparison_api_route():
         "chart_data": {},
     }
 
-    with patch("app.services.api_comparison_service.generate_api_comparison", new_callable=AsyncMock, return_value=mock_comparison):
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            resp = await client.get("/api/scans/test-route-comp/comparison")
-            assert resp.status_code == 200
-            data = resp.json()
-            assert data["scan_id"] == "test-route-comp"
-            assert data["summary"]["best_match_id"] == "openai-api"
+    mock_scan = Scan(
+        id="test-route-comp",
+        url="https://api.example.com",
+        hostname="api.example.com",
+        status="completed",
+        user_id=None,
+        workspace_id=None,
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_scan
+    mock_db = AsyncMock()
+    mock_db.execute.return_value = mock_result
+
+    async def _override_get_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        with patch("app.services.api_comparison_service.generate_api_comparison", new_callable=AsyncMock, return_value=mock_comparison):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await client.get("/api/scans/test-route-comp/comparison")
+                assert resp.status_code == 200
+                data = resp.json()
+                assert data["scan_id"] == "test-route-comp"
+                assert data["summary"]["best_match_id"] == "openai-api"
+    finally:
+        app.dependency_overrides.clear()

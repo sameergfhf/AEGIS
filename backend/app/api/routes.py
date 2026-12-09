@@ -114,6 +114,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         status="ok",
         version="1.0.0",
         database=db_status,
+        cache_backend=cache.backend_mode,
         virustotal="configured" if s.virustotal_enabled else "not_configured",
         google_safe_browsing="configured" if s.safe_browsing_enabled else "not_configured",
     )
@@ -967,7 +968,7 @@ async def analyze_specification(
     elif file:
         content = await file.read()
         try:
-            return openapi_service.analyze_upload(content, file.filename or "spec.json")
+            return await openapi_service.analyze_upload(content, file.filename or "spec.json")
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except Exception as exc:

@@ -28,6 +28,7 @@ class CacheService:
 
     def __init__(self) -> None:
         self._redis: redis_async.Redis | None = None
+        self._redis_url: str = ""
         self._memory: dict[str, tuple[float, Any]] = {}
         self._rate_buckets: dict[str, deque[float]] = {}
         self._lock = asyncio.Lock()
@@ -36,6 +37,20 @@ class CacheService:
     @property
     def backend_mode(self) -> str:
         return "redis" if self._redis is not None else "memory"
+
+    def get_redis_client(self) -> redis_async.Redis | None:
+        return self._redis
+
+    def create_pubsub_client(self) -> redis_async.Redis | None:
+        if self._redis is None or not self._redis_url:
+            return None
+        return redis_async.from_url(
+            self._redis_url,
+            decode_responses=True,
+            socket_connect_timeout=5.0,
+            socket_timeout=5.0,
+            health_check_interval=30,
+        )
 
     def _prefixed(self, key: str) -> str:
         prefix = get_settings().redis_key_prefix or "aegis:"
@@ -47,6 +62,7 @@ class CacheService:
         redis_url = (settings.redis_url or "").strip()
         if not redis_url:
             self._redis = None
+            self._redis_url = ""
             logger.info("Cache initialized in in-memory mode (REDIS_URL not configured).")
             return
 
@@ -54,21 +70,24 @@ class CacheService:
             client = redis_async.from_url(
                 redis_url,
                 decode_responses=True,
-                socket_connect_timeout=1.5,
-                socket_timeout=1.5,
+                socket_connect_timeout=5.0,
+                socket_timeout=5.0,
                 health_check_interval=30,
             )
             await client.ping()
             self._redis = client
+            self._redis_url = redis_url
             self._warned_fallback = False
             logger.info("Cache connected to Redis backend.")
         except Exception as exc:
             self._redis = None
+            self._redis_url = ""
             logger.warning("Redis unavailable (%s); using in-memory cache fallback.", type(exc).__name__)
 
     async def close(self) -> None:
         client = self._redis
         self._redis = None
+        self._redis_url = ""
         if client is not None:
             try:
                 await client.aclose()
@@ -167,6 +186,17 @@ class CacheService:
         if self._redis is not None:
             await self.delete_prefix("")
 
+    async def publish(self, channel: str, payload: dict[str, Any]) -> bool:
+        if self._redis is None:
+            return False
+        namespaced = self._prefixed(channel)
+        try:
+            await self._redis.publish(namespaced, json.dumps(payload, default=str))
+            return True
+        except Exception as exc:
+            self._handle_redis_error("publish", exc)
+            return False
+
     async def check_rate_limit(self, bucket: str, limit: int, window_seconds: int = 60) -> tuple[bool, int]:
         """Return ``(allowed, remaining)`` for a fixed/sliding window bucket."""
         if limit <= 0:
@@ -212,9 +242,9 @@ class CacheService:
             f"ws:apis:{workspace_id}",
             f"ws:incidents:{workspace_id}",
             f"ws:tasks:{workspace_id}",
-            f"ws:e2ee_keys:{workspace_id}",
             f"ws:schedules:{workspace_id}",
         )
+        await self.delete_prefix(f"ws:e2ee_keys:{workspace_id}:")
         await self.delete_prefix(f"rbac:v1:{workspace_id}:")
         await self.delete_prefix(f"ws:analytics:{workspace_id}:")
         await self.delete_prefix("ws:list:")

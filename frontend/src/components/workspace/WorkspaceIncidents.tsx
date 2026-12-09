@@ -120,6 +120,8 @@ export default function WorkspaceIncidents() {
           Create an incident
         </h2>
         <input
+          id="incident-title"
+          name="incident-title"
           required
           maxLength={240}
           value={title}
@@ -129,6 +131,8 @@ export default function WorkspaceIncidents() {
           className="min-h-11 border border-line-strong bg-canvas px-3 text-[12.5px] text-ink outline-none focus:border-forest"
         />
         <select
+          id="incident-severity"
+          name="incident-severity"
           value={severity}
           onChange={(event) => setSeverity(event.target.value as WorkspaceIncident['severity'])}
           aria-label="Incident severity"
@@ -141,6 +145,8 @@ export default function WorkspaceIncidents() {
           ))}
         </select>
         <textarea
+          id="incident-description"
+          name="incident-description"
           maxLength={10000}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
@@ -190,6 +196,8 @@ export default function WorkspaceIncidents() {
                 </p>
               </div>
               <select
+                id={`incident-status-${incident.id}`}
+                name={`incident-status-${incident.id}`}
                 value={incident.status}
                 aria-label={`Status for ${incident.title}`}
                 onChange={(event) =>
@@ -230,6 +238,8 @@ export default function WorkspaceIncidents() {
 
             <div className="flex flex-wrap gap-2">
               <input
+                id={`incident-note-${incident.id}`}
+                name={`incident-note-${incident.id}`}
                 value={notes[incident.id] || ''}
                 onChange={(event) =>
                   setNotes((current) => ({ ...current, [incident.id]: event.target.value }))

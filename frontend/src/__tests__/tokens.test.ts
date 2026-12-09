@@ -194,6 +194,25 @@ describe('Aegis design tokens — contrast', () => {
       expect(contrast(fg as string, bg), label).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it('keeps landing Nooks light and dark text tokens at AA (4.5:1)', () => {
+    const landingChecks = [
+      { label: 'light terracotta on paper', fg: light.get('--nooks-terracotta-text'), bg: '#FFFFFF' },
+      { label: 'light terracotta on canvas', fg: light.get('--nooks-terracotta-text'), bg: '#FAF8F5' },
+      { label: 'light terracotta on elevated', fg: light.get('--nooks-terracotta-text'), bg: '#F4EFEB' },
+      { label: 'light forest text on paper', fg: light.get('--nooks-forest-text'), bg: '#FFFFFF' },
+      { label: 'dark terracotta on canvas', fg: dark.get('--nooks-terracotta-text'), bg: '#12100E' },
+      { label: 'dark terracotta on elevated', fg: dark.get('--nooks-terracotta-text'), bg: '#24201D' },
+      { label: 'dark forest text on canvas', fg: dark.get('--nooks-forest-text'), bg: '#12100E' },
+      { label: 'dark forest text on paper', fg: dark.get('--nooks-forest-text'), bg: '#1A1715' },
+      { label: 'dark faint text on paper', fg: dark.get('--nooks-faint'), bg: '#1A1715' },
+      { label: 'white label on dark forest CTA', fg: '#FFFFFF', bg: dark.get('--nooks-forest') },
+    ];
+    for (const { label, fg, bg } of landingChecks) {
+      expect(fg, label).toBeDefined();
+      expect(contrast(fg as string, bg as string), label).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });
 
 describe('Aegis design system — configuration', () => {

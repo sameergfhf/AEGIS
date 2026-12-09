@@ -1,7 +1,7 @@
 // src/components/ApiCategoryPanel.tsx
 // Displays the auto-detected API category and lets the user correct it.
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useId } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -85,6 +85,8 @@ export default function ApiCategoryPanel({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [customCategoryInput, setCustomCategoryInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const categoryLabelId = useId();
+  const categoryValueId = useId();
 
   const load = useCallback(async () => {
     if (scanStatus !== 'completed' && scanStatus !== 'failed') return;
@@ -333,7 +335,7 @@ export default function ApiCategoryPanel({
 
         {/* Manual correction dropdown */}
         <div>
-          <p className="mb-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+          <p id={categoryLabelId} className="mb-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
             {isUserOverridden ? 'Change category' : 'Correct category'}
           </p>
           <div
@@ -351,19 +353,19 @@ export default function ApiCategoryPanel({
               onClick={() => setDropdownOpen((v) => !v)}
               aria-haspopup="listbox"
               aria-expanded={dropdownOpen}
-              aria-label="Select API category"
+              aria-labelledby={`${categoryLabelId} ${categoryValueId}`}
               className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-line bg-paper px-3 py-2 font-mono text-[11.5px] text-ink transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--aegis-focus)] disabled:opacity-50"
             >
               <span className="flex items-center gap-2">
                 {isSaving ? (
                   <>
                     <Spinner size="sm" label="" />
-                    <span className="text-muted">Saving…</span>
+                    <span id={categoryValueId} className="text-muted">Saving…</span>
                   </>
                 ) : (
                   <>
                     <Cpu className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    <span>{displayCategory}</span>
+                    <span id={categoryValueId}>{displayCategory}</span>
                   </>
                 )}
               </span>

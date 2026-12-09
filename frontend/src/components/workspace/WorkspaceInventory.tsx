@@ -403,6 +403,8 @@ export default function WorkspaceInventory() {
                             }}
                           >
                             <input
+                              id={`edit-api-category-${api.id}`}
+                              name={`edit-api-category-${api.id}`}
                               type="text"
                               list="aegis-category-options"
                               maxLength={64}

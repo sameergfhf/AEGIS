@@ -139,6 +139,8 @@ export default function WorkspaceAutomation() {
           Persistent scheduled scans
         </h2>
         <input
+          id="schedule-name"
+          name="schedule-name"
           required
           maxLength={160}
           value={name}
@@ -148,6 +150,8 @@ export default function WorkspaceAutomation() {
           className="min-h-10 border border-line-strong bg-canvas px-3 text-[12px] text-ink outline-none focus:border-forest"
         />
         <select
+          id="schedule-api"
+          name="schedule-api"
           required
           value={apiId}
           onChange={(event) => {
@@ -167,6 +171,8 @@ export default function WorkspaceAutomation() {
           ))}
         </select>
         <input
+          id="schedule-url"
+          name="schedule-url"
           required
           type="url"
           maxLength={2048}
@@ -177,6 +183,8 @@ export default function WorkspaceAutomation() {
           className="min-h-10 border border-line-strong bg-canvas px-3 font-mono text-[11px] text-ink outline-none focus:border-forest"
         />
         <select
+          id="schedule-cadence"
+          name="schedule-cadence"
           value={cadence}
           onChange={(event) => setCadence(event.target.value as typeof cadence)}
           aria-label="Scan cadence"
@@ -187,6 +195,8 @@ export default function WorkspaceAutomation() {
           <option value="interval">Custom interval</option>
         </select>
         <input
+          id="schedule-timezone"
+          name="schedule-timezone"
           required
           value={timezone}
           onChange={(event) => setTimezone(event.target.value)}
@@ -196,6 +206,8 @@ export default function WorkspaceAutomation() {
         />
         {cadence !== 'interval' ? (
           <input
+            id="schedule-run-time"
+            name="schedule-run-time"
             type="time"
             required
             value={localTime}
@@ -205,6 +217,8 @@ export default function WorkspaceAutomation() {
           />
         ) : (
           <input
+            id="schedule-interval-minutes"
+            name="schedule-interval-minutes"
             type="number"
             min={15}
             max={10080}
@@ -216,6 +230,8 @@ export default function WorkspaceAutomation() {
         )}
         {cadence === 'weekly' ? (
           <select
+            id="schedule-weekday"
+            name="schedule-weekday"
             value={weekday}
             onChange={(event) => setWeekday(Number(event.target.value))}
             aria-label="Day of week"

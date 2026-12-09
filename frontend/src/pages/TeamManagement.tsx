@@ -58,9 +58,11 @@ export default function TeamManagement() {
   >('members');
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<WorkspaceAssignableRole>('security_analyst');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeletingWorkspace, setIsDeletingWorkspace] = useState(false);
   const [processingInviteId, setProcessingInviteId] = useState<string | null>(null);
 
   // New workspace form
@@ -363,15 +365,7 @@ export default function TeamManagement() {
             {currentWorkspace && currentWorkspace.owner_id === user?.id ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (
-                    confirm(
-                      `Are you sure you want to delete workspace "${currentWorkspace.name}"? This cannot be undone.`,
-                    )
-                  ) {
-                    deleteCurrentWorkspace();
-                  }
-                }}
+                onClick={() => setIsDeleteOpen(true)}
                 className="flex min-h-9 items-center gap-1.5 border border-critical/30 bg-critical/8 px-2.5 font-mono text-[9.5px] uppercase tracking-[0.06em] text-critical transition-colors hover:bg-critical/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--aegis-focus)]"
                 title="Delete this workspace"
               >
@@ -851,6 +845,50 @@ export default function TeamManagement() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={isDeleteOpen}
+        onClose={() => {
+          if (!isDeletingWorkspace) setIsDeleteOpen(false);
+        }}
+        title="Delete team workspace"
+        description={`Permanently delete "${currentWorkspace?.name ?? 'this workspace'}" and all workspace data. This action cannot be undone.`}
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-critical/30 bg-critical/5 p-3 text-xs leading-relaxed text-ink">
+            Members, shared API inventory metadata, incidents, tasks, and encrypted briefing logs inside{' '}
+            <strong className="font-semibold">{currentWorkspace?.name}</strong> will be permanently removed.
+          </div>
+          <div className="flex items-center justify-end gap-2 border-t border-line pt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isDeletingWorkspace}
+              onClick={() => setIsDeleteOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={isDeletingWorkspace}
+              disabled={isDeletingWorkspace}
+              onClick={async () => {
+                setIsDeletingWorkspace(true);
+                try {
+                  await deleteCurrentWorkspace();
+                  setIsDeleteOpen(false);
+                } finally {
+                  setIsDeletingWorkspace(false);
+                }
+              }}
+              className="!bg-critical !text-white hover:!opacity-90"
+            >
+              Delete workspace
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

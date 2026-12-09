@@ -17,6 +17,7 @@ import {
 import toast from 'react-hot-toast';
 import { useAuth } from '../../contexts/AuthContext';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
+import { coalesceInFlight } from '../../lib/inFlight';
 import {
   computeKeyFingerprint,
   decryptChatPayload,
@@ -175,115 +176,120 @@ export default function WorkspaceChat() {
     }
 
     try {
-      let pair = identityPairRef.current;
-      let privKey = privateKeyRef.current;
+      const syncResult = await coalesceInFlight(`e2ee:sync:${user.id}:${workspaceId}`, async () => {
+        let pair = identityPairRef.current;
+        let privKey = privateKeyRef.current;
 
-      if (!pair || !privKey) {
-        pair = await getOrCreateIdentityKeyPair(user.id);
-        privKey = await importPrivateIdentityKey(pair.privateKeyJwk);
-        identityPairRef.current = pair;
-        privateKeyRef.current = privKey;
-        setIdentityFingerprint(await computeKeyFingerprint(pair.publicKeyJwk));
+        if (!pair || !privKey) {
+          pair = await getOrCreateIdentityKeyPair(user.id);
+          privKey = await importPrivateIdentityKey(pair.privateKeyJwk);
+          identityPairRef.current = pair;
+          privateKeyRef.current = privKey;
+        }
 
+        const fingerprint = await computeKeyFingerprint(pair.publicKeyJwk);
         const serverIdentity = await fetchMyE2EEIdentity();
-        setServerHasBackup(Boolean(serverIdentity.encrypted_backup));
-        setServerEncryptedBackup(serverIdentity.encrypted_backup);
         const serializedLocalPub = JSON.stringify(pair.publicKeyJwk);
         if (!serverIdentity.public_key || serverIdentity.public_key !== serializedLocalPub) {
           await upsertMyE2EEIdentity(serializedLocalPub);
         }
-      }
 
-      const keysResp = await fetchWorkspaceE2EEKeys(workspaceId);
-      setKeyMeta(keysResp);
-      latestKeyVersionRef.current = keysResp.latest_key_version;
-      setLatestKeyVersion(keysResp.latest_key_version);
+        const keysResp = await fetchWorkspaceE2EEKeys(workspaceId);
+        let status: 'ready' | 'awaiting_key' = 'awaiting_key';
+        let activeVersion = keysResp.latest_key_version;
 
-      // Try cached keys + server envelopes
-      for (const env of keysResp.envelopes) {
-        const cached = await getCachedWorkspaceKey(user.id, workspaceId, env.key_version);
-        if (cached) {
-          roomKeysRef.current.set(env.key_version, cached);
-          continue;
-        }
-        try {
-          const senderPub = JSON.parse(env.sender_public_key) as JsonWebKey;
-          const unwrapped = await unwrapWorkspaceKeyFromEnvelope(privKey, senderPub, env.wrapped_key, env.iv);
-          roomKeysRef.current.set(env.key_version, unwrapped.key);
-          await saveCachedWorkspaceKey(user.id, workspaceId, env.key_version, unwrapped.key);
-        } catch {
-          // Will try awaiting key from peers or backup restore
-        }
-      }
-
-      if (keysResp.latest_key_version === 0) {
-        // Bootstrap v1 room key across all members who have public keys (plus self)
-        const { key: newRoomKey } = await generateWorkspaceAesKey();
-        const senderPubJson = JSON.stringify(pair.publicKeyJwk);
-        const targets = new Map<string, JsonWebKey>();
-        targets.set(user.id, pair.publicKeyJwk);
-        for (const memberPub of keysResp.member_public_keys) {
+        for (const env of keysResp.envelopes) {
+          const cached = await getCachedWorkspaceKey(user.id, workspaceId, env.key_version);
+          if (cached) {
+            roomKeysRef.current.set(env.key_version, cached);
+            continue;
+          }
           try {
-            targets.set(memberPub.user_id, JSON.parse(memberPub.public_key) as JsonWebKey);
+            const senderPub = JSON.parse(env.sender_public_key) as JsonWebKey;
+            const unwrapped = await unwrapWorkspaceKeyFromEnvelope(privKey, senderPub, env.wrapped_key, env.iv);
+            roomKeysRef.current.set(env.key_version, unwrapped.key);
+            await saveCachedWorkspaceKey(user.id, workspaceId, env.key_version, unwrapped.key);
           } catch {
-            // Skip malformed key
+            // Will try awaiting key from peers or backup restore
           }
         }
-        const envelopes = await Promise.all(
-          Array.from(targets.entries()).map(async ([targetUserId, targetPubJwk]) => {
-            const wrapped = await wrapWorkspaceKeyForMember(newRoomKey, privKey!, targetPubJwk);
-            return {
-              user_id: targetUserId,
-              sender_public_key: senderPubJson,
-              wrapped_key: wrapped.wrapped_key,
-              iv: wrapped.iv,
-            };
-          }),
-        );
-        await uploadWorkspaceE2EEKeys(workspaceId, 1, envelopes);
-        roomKeysRef.current.set(1, newRoomKey);
-        latestKeyVersionRef.current = 1;
-        setLatestKeyVersion(1);
-        await saveCachedWorkspaceKey(user.id, workspaceId, 1, newRoomKey);
-        setE2eeStatus('ready');
-      } else {
-        const activeRoomKey = roomKeysRef.current.get(keysResp.latest_key_version);
-        if (activeRoomKey) {
-          setE2eeStatus('ready');
-          // Distribute latest key version to any newly joined members lacking an envelope
-          if (keysResp.members_without_envelope.length > 0) {
-            const senderPubJson = JSON.stringify(pair.publicKeyJwk);
-            const missingSet = new Set(keysResp.members_without_envelope);
-            const envelopes = (
-              await Promise.all(
-                keysResp.member_public_keys
-                  .filter((m) => missingSet.has(m.user_id))
-                  .map(async (m) => {
-                    try {
-                      const pubJwk = JSON.parse(m.public_key) as JsonWebKey;
-                      const wrapped = await wrapWorkspaceKeyForMember(activeRoomKey, privKey!, pubJwk);
-                      return {
-                        user_id: m.user_id,
-                        sender_public_key: senderPubJson,
-                        wrapped_key: wrapped.wrapped_key,
-                        iv: wrapped.iv,
-                      };
-                    } catch {
-                      return null;
-                    }
-                  }),
-              )
-            ).filter((e): e is NonNullable<typeof e> => Boolean(e));
 
-            if (envelopes.length > 0) {
-              await uploadWorkspaceE2EEKeys(workspaceId, keysResp.latest_key_version, envelopes);
+        if (keysResp.latest_key_version === 0) {
+          const { key: newRoomKey } = await generateWorkspaceAesKey();
+          const senderPubJson = JSON.stringify(pair.publicKeyJwk);
+          const targets = new Map<string, JsonWebKey>();
+          targets.set(user.id, pair.publicKeyJwk);
+          for (const memberPub of keysResp.member_public_keys) {
+            try {
+              targets.set(memberPub.user_id, JSON.parse(memberPub.public_key) as JsonWebKey);
+            } catch {
+              // Skip malformed key
             }
           }
+          const envelopes = await Promise.all(
+            Array.from(targets.entries()).map(async ([targetUserId, targetPubJwk]) => {
+              const wrapped = await wrapWorkspaceKeyForMember(newRoomKey, privKey!, targetPubJwk);
+              return {
+                user_id: targetUserId,
+                sender_public_key: senderPubJson,
+                wrapped_key: wrapped.wrapped_key,
+                iv: wrapped.iv,
+              };
+            }),
+          );
+          await uploadWorkspaceE2EEKeys(workspaceId, 1, envelopes);
+          roomKeysRef.current.set(1, newRoomKey);
+          activeVersion = 1;
+          await saveCachedWorkspaceKey(user.id, workspaceId, 1, newRoomKey);
+          status = 'ready';
         } else {
-          setE2eeStatus('awaiting_key');
-          socketRef.current?.sendKeyRequest(JSON.stringify(pair.publicKeyJwk));
+          const activeRoomKey = roomKeysRef.current.get(keysResp.latest_key_version);
+          if (activeRoomKey) {
+            status = 'ready';
+            if (keysResp.members_without_envelope.length > 0) {
+              const senderPubJson = JSON.stringify(pair.publicKeyJwk);
+              const missingSet = new Set(keysResp.members_without_envelope);
+              const envelopes = (
+                await Promise.all(
+                  keysResp.member_public_keys
+                    .filter((m) => missingSet.has(m.user_id))
+                    .map(async (m) => {
+                      try {
+                        const pubJwk = JSON.parse(m.public_key) as JsonWebKey;
+                        const wrapped = await wrapWorkspaceKeyForMember(activeRoomKey, privKey!, pubJwk);
+                        return {
+                          user_id: m.user_id,
+                          sender_public_key: senderPubJson,
+                          wrapped_key: wrapped.wrapped_key,
+                          iv: wrapped.iv,
+                        };
+                      } catch {
+                        return null;
+                      }
+                    }),
+                )
+              ).filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+              if (envelopes.length > 0) {
+                await uploadWorkspaceE2EEKeys(workspaceId, keysResp.latest_key_version, envelopes);
+              }
+            }
+          } else {
+            status = 'awaiting_key';
+            socketRef.current?.sendKeyRequest(JSON.stringify(pair.publicKeyJwk));
+          }
         }
-      }
+
+        return { fingerprint, serverIdentity, keysResp, status, activeVersion };
+      });
+
+      setIdentityFingerprint(syncResult.fingerprint);
+      setServerHasBackup(Boolean(syncResult.serverIdentity.encrypted_backup));
+      setServerEncryptedBackup(syncResult.serverIdentity.encrypted_backup);
+      setKeyMeta(syncResult.keysResp);
+      latestKeyVersionRef.current = syncResult.activeVersion;
+      setLatestKeyVersion(syncResult.activeVersion);
+      setE2eeStatus(syncResult.status);
 
       await redecryptMessages();
     } catch {
@@ -362,14 +368,29 @@ export default function WorkspaceChat() {
     [workspaceId],
   );
 
+  const currentUserId = user?.id ?? '';
+  const socketHandlersRef = useRef({
+    decryptSingleMessage,
+    shareKeyWithRequester,
+    syncWorkspaceRoomKeys,
+  });
+
+  useEffect(() => {
+    socketHandlersRef.current = {
+      decryptSingleMessage,
+      shareKeyWithRequester,
+      syncWorkspaceRoomKeys,
+    };
+  }, [decryptSingleMessage, shareKeyWithRequester, syncWorkspaceRoomKeys]);
+
   // WebSocket real-time briefing connection
   useEffect(() => {
-    if (!workspaceId || !user) return;
+    if (!workspaceId || !currentUserId) return;
     const sock = createWorkspaceChatSocket(workspaceId, {
       onStatusChange: setSocketStatus,
       onPresence: setOnlineUsers,
       onMessage: (incoming, clientTempId) => {
-        void decryptSingleMessage(incoming).then((resolved) => {
+        void socketHandlersRef.current.decryptSingleMessage(incoming).then((resolved) => {
           setMessages((prev) => {
             if (clientTempId) {
               const withoutTemp = prev.filter((m) => m.client_temp_id !== clientTempId && m.id !== resolved.id);
@@ -380,7 +401,7 @@ export default function WorkspaceChat() {
             }
             return [...prev, resolved];
           });
-          if (incoming.sender_id !== user.id) {
+          if (incoming.sender_id !== currentUserId) {
             socketRef.current?.sendRead([incoming.id]);
           }
         });
@@ -389,7 +410,7 @@ export default function WorkspaceChat() {
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
       },
       onTyping: ({ user_id, name, is_typing }) => {
-        if (user_id === user.id) return;
+        if (user_id === currentUserId) return;
         setTypingUsers((prev) => {
           const next = { ...prev };
           if (is_typing) next[user_id] = name || 'Teammate';
@@ -409,13 +430,13 @@ export default function WorkspaceChat() {
         );
       },
       onKeyRequest: ({ user_id, public_key }) => {
-        if (user_id !== user.id) {
-          void shareKeyWithRequester(user_id, public_key);
+        if (user_id !== currentUserId) {
+          void socketHandlersRef.current.shareKeyWithRequester(user_id, public_key);
         }
       },
       onKeyAvailable: ({ target_user_ids }) => {
-        if (target_user_ids.includes(user.id)) {
-          void syncWorkspaceRoomKeys();
+        if (target_user_ids.includes(currentUserId)) {
+          void socketHandlersRef.current.syncWorkspaceRoomKeys();
         }
       },
       onError: (detail, clientTempId) => {
@@ -432,7 +453,7 @@ export default function WorkspaceChat() {
       sock.close();
       socketRef.current = null;
     };
-  }, [workspaceId, user, decryptSingleMessage, shareKeyWithRequester, syncWorkspaceRoomKeys]);
+  }, [workspaceId, currentUserId]);
 
   // Auto-scroll when messages arrive
   useEffect(() => {
@@ -839,6 +860,8 @@ export default function WorkspaceChat() {
           <form onSubmit={handleSend} className="flex items-center gap-2">
             <div className="aegis-input-shell flex-1 px-3">
               <input
+                id="workspace-chat-input"
+                name="briefing-message"
                 value={draft}
                 onChange={(e) => handleDraftChange(e.target.value)}
                 placeholder={

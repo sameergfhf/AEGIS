@@ -567,6 +567,7 @@ export interface HealthStatus {
   status: string;
   version: string;
   database: string;
+  cache_backend?: string;
   virustotal: string;
 }
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,14 +19,25 @@ from app.config import get_settings
 from app.database import init_db
 from app.services.cache_service import cache
 from app.services.schedule_service import scheduler_loop, stop_active_executions
+from app.services.ws_chat_manager import chat_manager
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize the database, cache backend, and background schedule worker."""
+    current = get_settings()
+    if not (current.jwt_secret_key or "").strip() and current.secret_key in {
+        "change-me",
+        "change-me-to-a-secure-random-secret",
+    }:
+        logger.warning(
+            "Using default SECRET_KEY with empty JWT_SECRET_KEY; configure a strong JWT_SECRET_KEY before deploying."
+        )
     await cache.init()
+    await chat_manager.init()
     await init_db()
     scheduler_task = asyncio.create_task(scheduler_loop())
     try:
@@ -37,6 +49,7 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
         await stop_active_executions()
+        await chat_manager.close()
         await cache.close()
 
 

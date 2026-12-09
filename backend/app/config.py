@@ -6,6 +6,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import List
+from urllib.parse import urlparse
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -74,7 +75,24 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> List[str]:
-        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+        origins: List[str] = []
+        seen: set[str] = set()
+        for raw in self.allowed_origins.split(","):
+            origin = raw.strip().rstrip("/")
+            if origin and origin not in seen:
+                origins.append(origin)
+                seen.add(origin)
+
+        frontend = (self.frontend_url or "").strip()
+        if frontend:
+            parsed = urlparse(frontend)
+            if parsed.scheme in {"http", "https"} and parsed.netloc:
+                fe_origin = f"{parsed.scheme}://{parsed.netloc}"
+                if fe_origin not in seen:
+                    origins.append(fe_origin)
+                    seen.add(fe_origin)
+
+        return origins
 
     @property
     def virustotal_enabled(self) -> bool:

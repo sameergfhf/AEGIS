@@ -3,30 +3,37 @@ app/config.py — Application settings loaded from environment variables.
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, List
 from urllib.parse import urlparse
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 _ENV_FILE = _BACKEND_DIR / ".env"
 _ROOT_ENV_FILE = _BACKEND_DIR.parent / ".env"
+_RENDER_SECRET_ENV_FILE = Path("/etc/secrets/.env")
 
 
 def load_environment(
-    env_files: Iterable[Path] = (_ENV_FILE, _ROOT_ENV_FILE),
+    env_files: Iterable[Path] = (_ENV_FILE, _ROOT_ENV_FILE, _RENDER_SECRET_ENV_FILE),
     *,
     override: bool = False,
 ) -> list[Path]:
-    """Load variables from existing `.env` files into `os.environ`."""
+    """Load variables from existing `.env` files (including Render Secret Files) into `os.environ`."""
     loaded: list[Path] = []
     for path in env_files:
         if path.is_file():
-            load_dotenv(dotenv_path=path, override=override, encoding="utf-8")
+            for key, value in dotenv_values(dotenv_path=path, encoding="utf-8").items():
+                if value is None:
+                    continue
+                existing = os.environ.get(key)
+                if override or existing is None or (existing.strip() == "" and value.strip() != ""):
+                    os.environ[key] = value
             loaded.append(path)
     return loaded
 
@@ -36,7 +43,7 @@ load_environment()
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(_ENV_FILE, _ROOT_ENV_FILE, ".env"),
+        env_file=(_RENDER_SECRET_ENV_FILE, _ROOT_ENV_FILE, _ENV_FILE, ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -114,27 +121,27 @@ class Settings(BaseSettings):
 
     @property
     def virustotal_enabled(self) -> bool:
-        return bool(self.virustotal_api_key)
+        return bool((self.virustotal_api_key or "").strip())
 
     @property
     def safe_browsing_enabled(self) -> bool:
-        return bool(self.google_safe_browsing_api_key)
+        return bool((self.google_safe_browsing_api_key or "").strip())
 
 
 @lru_cache(maxsize=2)
-def _load_settings_for_env(_env_sig: tuple[int, int]) -> Settings:
+def _load_settings_for_env(_env_sig: tuple[int, int, int]) -> Settings:
     load_environment()
     return Settings()
 
 
-def _env_signature() -> tuple[int, int]:
+def _env_signature() -> tuple[int, int, int]:
     sig: list[int] = []
-    for path in (_ENV_FILE, _ROOT_ENV_FILE):
+    for path in (_ENV_FILE, _ROOT_ENV_FILE, _RENDER_SECRET_ENV_FILE):
         try:
             sig.append(path.stat().st_mtime_ns)
         except OSError:
             sig.append(0)
-    return (sig[0], sig[1])
+    return (sig[0], sig[1], sig[2])
 
 
 def get_settings() -> Settings:

@@ -21,25 +21,3 @@ services:
         sync: false
       - key: BACKEND_URL
         sync: false
-      - key: ALLOWED_ORIGINS
-        value: ""
-      - key: REDIS_URL
-        value: ""
-      - key: VIRUSTOTAL_API_KEY
-        value: ""
-      - key: GOOGLE_SAFE_BROWSING_API_KEY
-        value: ""
-      - key: GOOGLE_CLIENT_ID
-        value: ""
-      - key: GOOGLE_CLIENT_SECRET
-        value: ""
-      - key: GITHUB_CLIENT_ID
-        value: ""
-      - key: GITHUB_CLIENT_SECRET
-        value: ""
-      - key: AI_PROVIDER_API_KEY
-        value: ""
-      - key: AI_PROVIDER_BASE_URL
-        value: https://api.openai.com/v1
-      - key: AI_MODEL
-        value: gpt-4o-mini

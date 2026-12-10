@@ -5,15 +5,33 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import Iterable, List
 from urllib.parse import urlparse
 
+from dotenv import load_dotenv
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 _ENV_FILE = _BACKEND_DIR / ".env"
 _ROOT_ENV_FILE = _BACKEND_DIR.parent / ".env"
+
+
+def load_environment(
+    env_files: Iterable[Path] = (_ENV_FILE, _ROOT_ENV_FILE),
+    *,
+    override: bool = False,
+) -> list[Path]:
+    """Load variables from existing `.env` files into `os.environ`."""
+    loaded: list[Path] = []
+    for path in env_files:
+        if path.is_file():
+            load_dotenv(dotenv_path=path, override=override, encoding="utf-8")
+            loaded.append(path)
+    return loaded
+
+
+load_environment()
 
 
 class Settings(BaseSettings):
@@ -105,6 +123,7 @@ class Settings(BaseSettings):
 
 @lru_cache(maxsize=2)
 def _load_settings_for_env(_env_sig: tuple[int, int]) -> Settings:
+    load_environment()
     return Settings()
 
 

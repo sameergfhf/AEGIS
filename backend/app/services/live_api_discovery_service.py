@@ -18,8 +18,11 @@ from urllib.parse import urlparse
 import httpcore
 import httpx
 
+from app.config import load_environment
 from app.security.url_validation import URLValidationError, resolve_and_validate
 from app.services.cache_service import cache
+
+load_environment()
 
 logger = logging.getLogger(__name__)
 DIRECTORY_URL = "https://api.apis.guru/v2/list.json"

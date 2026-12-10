@@ -82,10 +82,13 @@ class Settings(BaseSettings):
     # OAuth & Native Auth
     google_client_id: str = ""
     google_client_secret: str = ""
+    google_redirect_uri: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""
+    github_redirect_uri: str = ""
     frontend_url: str = "http://localhost:3000"
     backend_url: str = "http://localhost:8000"
+    render_external_url: str = ""
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440  # 1 day (24 hours)

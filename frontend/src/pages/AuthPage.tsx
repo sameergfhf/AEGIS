@@ -127,7 +127,9 @@ export default function AuthPage() {
 
   function handleOAuth(provider: 'google' | 'github') {
     setOauthLoading(provider);
-    window.location.href = buildApiUrl(`/auth/oauth/${provider}`);
+    const oauthUrl = new URL(buildApiUrl(`/auth/oauth/${provider}`), window.location.origin);
+    oauthUrl.searchParams.set('redirect_origin', window.location.origin);
+    window.location.href = oauthUrl.toString();
   }
 
   const isSignUp = mode === 'signup';

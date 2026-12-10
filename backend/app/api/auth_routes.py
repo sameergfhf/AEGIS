@@ -3,20 +3,22 @@ app/api/auth_routes.py — Native authentication & OAuth endpoints (Google, GitH
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import logging
 import uuid
-from typing import Optional
-from urllib.parse import urlencode
+from typing import Literal, Optional
+from urllib.parse import urlencode, urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import UserContext, create_access_token, get_current_user, hash_password, verify_password
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.database import get_db
 from app.models.user import User
 from app.services.cache_service import cache
@@ -131,16 +133,137 @@ async def get_me(user_ctx: UserContext = Depends(get_current_user), db: AsyncSes
     return out
 
 
+# ── OAuth Helpers ─────────────────────────────────────────────────────────────
+
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+def _is_local_url(url: str) -> bool:
+    raw = (url or "").strip()
+    if not raw:
+        return True
+    host = (urlparse(raw).hostname or "").lower()
+    return not host or host in _LOCAL_HOSTS
+
+
+def _request_public_origin(request: Request) -> str | None:
+    forwarded_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    host = forwarded_host or request.headers.get("host", "").split(",")[0].strip() or request.url.netloc
+    if not host:
+        return None
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    scheme = forwarded_proto if forwarded_proto in {"http", "https"} else (request.url.scheme or "http")
+    return f"{scheme}://{host}".rstrip("/")
+
+
+def _resolve_oauth_redirect_uri(
+    provider: Literal["google", "github"],
+    request: Request,
+    cfg: Settings,
+) -> str:
+    explicit = (cfg.google_redirect_uri if provider == "google" else cfg.github_redirect_uri).strip()
+    if explicit:
+        return explicit
+
+    backend = (cfg.backend_url or "").strip().rstrip("/")
+    if backend and not _is_local_url(backend):
+        return f"{backend}/api/auth/oauth/{provider}/callback"
+
+    req_origin = _request_public_origin(request)
+    if req_origin and not _is_local_url(req_origin):
+        return f"{req_origin}/api/auth/oauth/{provider}/callback"
+
+    render_url = (cfg.render_external_url or "").strip().rstrip("/")
+    if render_url:
+        return f"{render_url}/api/auth/oauth/{provider}/callback"
+
+    base = backend or "http://localhost:8000"
+    return f"{base}/api/auth/oauth/{provider}/callback"
+
+
+def _normalize_origin(url: str | None) -> str | None:
+    if not url:
+        return None
+    parsed = urlparse(url.strip())
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}"
+    return None
+
+
+def _resolve_frontend_origin(
+    request: Request,
+    cfg: Settings,
+    requested_origin: str | None = None,
+) -> str:
+    allowed = {_normalize_origin(o) for o in cfg.cors_origins}
+    fe_origin = _normalize_origin(cfg.frontend_url)
+    if fe_origin:
+        allowed.add(fe_origin)
+    allowed.discard(None)
+
+    candidate = _normalize_origin(requested_origin)
+    if candidate and candidate in allowed:
+        return candidate
+
+    configured = (cfg.frontend_url or "").strip().rstrip("/")
+    if configured and not _is_local_url(configured):
+        return configured
+
+    req_origin = _request_public_origin(request)
+    if req_origin and not _is_local_url(req_origin):
+        non_local = [o for o in cfg.cors_origins if not _is_local_url(o)]
+        https_non_local = [o for o in non_local if o.startswith("https://")]
+        if https_non_local:
+            return https_non_local[0].rstrip("/")
+        if non_local:
+            return non_local[0].rstrip("/")
+
+    return configured or "http://localhost:3000"
+
+
+def _encode_oauth_state(frontend_origin: str, cfg: Settings) -> str:
+    secret = cfg.jwt_secret_key or cfg.secret_key
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "purpose": "oauth_state",
+            "fe": frontend_origin,
+            "iat": now,
+            "exp": now + timedelta(minutes=10),
+        },
+        secret,
+        algorithm=cfg.jwt_algorithm,
+    )
+
+
+def _decode_oauth_state(state: str | None, cfg: Settings) -> str | None:
+    if not state:
+        return None
+    secret = cfg.jwt_secret_key or cfg.secret_key
+    try:
+        claims = jwt.decode(state, key=secret, algorithms=[cfg.jwt_algorithm])
+        if claims.get("purpose") == "oauth_state":
+            fe = claims.get("fe")
+            return fe if isinstance(fe, str) else None
+    except jwt.InvalidTokenError:
+        return None
+    return None
+
+
 # ── Google OAuth ──────────────────────────────────────────────────────────────
 
 @router.get("/oauth/google")
-async def google_oauth_start():
+async def google_oauth_start(
+    request: Request,
+    redirect_origin: Optional[str] = Query(default=None),
+):
     """Initiate Google OAuth2 authorization redirect."""
     cfg = get_settings()
     if not cfg.google_client_id:
         raise HTTPException(status_code=501, detail="Google OAuth is not configured on this server.")
 
-    redirect_uri = f"{cfg.backend_url.rstrip('/')}/api/auth/oauth/google/callback"
+    redirect_uri = _resolve_oauth_redirect_uri("google", request, cfg)
+    frontend_origin = _resolve_frontend_origin(request, cfg, redirect_origin)
     params = {
         "client_id": cfg.google_client_id,
         "redirect_uri": redirect_uri,
@@ -148,6 +271,7 @@ async def google_oauth_start():
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
+        "state": _encode_oauth_state(frontend_origin, cfg),
     }
     url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
     return RedirectResponse(url)
@@ -155,12 +279,21 @@ async def google_oauth_start():
 
 @router.get("/oauth/google/callback")
 async def google_oauth_callback(
-    code: str = Query(...),
+    request: Request,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
     """Handle Google OAuth2 callback code and issue JWT."""
     cfg = get_settings()
-    redirect_uri = f"{cfg.backend_url.rstrip('/')}/api/auth/oauth/google/callback"
+    state_origin = _decode_oauth_state(state, cfg)
+    frontend = _resolve_frontend_origin(request, cfg, state_origin)
+    if error or not code:
+        reason = error or "Google authorization did not return an authorization code."
+        return RedirectResponse(f"{frontend}/auth/callback?{urlencode({'error': reason})}")
+
+    redirect_uri = _resolve_oauth_redirect_uri("google", request, cfg)
 
     # Exchange code for token
     async with httpx.AsyncClient(timeout=10.0) as client:
@@ -222,24 +355,28 @@ async def google_oauth_callback(
     await cache.invalidate_user_caches(user.id)
 
     jwt_token = create_access_token(user.id, user.email)
-    frontend = cfg.frontend_url.rstrip("/")
-    return RedirectResponse(f"{frontend}/auth/callback?token={jwt_token}")
+    return RedirectResponse(f"{frontend}/auth/callback?{urlencode({'token': jwt_token})}")
 
 
 # ── GitHub OAuth ──────────────────────────────────────────────────────────────
 
 @router.get("/oauth/github")
-async def github_oauth_start():
+async def github_oauth_start(
+    request: Request,
+    redirect_origin: Optional[str] = Query(default=None),
+):
     """Initiate GitHub OAuth2 authorization redirect."""
     cfg = get_settings()
     if not cfg.github_client_id:
         raise HTTPException(status_code=501, detail="GitHub OAuth is not configured on this server.")
 
-    redirect_uri = f"{cfg.backend_url.rstrip('/')}/api/auth/oauth/github/callback"
+    redirect_uri = _resolve_oauth_redirect_uri("github", request, cfg)
+    frontend_origin = _resolve_frontend_origin(request, cfg, redirect_origin)
     params = {
         "client_id": cfg.github_client_id,
         "redirect_uri": redirect_uri,
         "scope": "user:email read:user",
+        "state": _encode_oauth_state(frontend_origin, cfg),
     }
     url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
     return RedirectResponse(url)
@@ -247,12 +384,21 @@ async def github_oauth_start():
 
 @router.get("/oauth/github/callback")
 async def github_oauth_callback(
-    code: str = Query(...),
+    request: Request,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
     """Handle GitHub OAuth2 callback code and issue JWT."""
     cfg = get_settings()
-    redirect_uri = f"{cfg.backend_url.rstrip('/')}/api/auth/oauth/github/callback"
+    state_origin = _decode_oauth_state(state, cfg)
+    frontend = _resolve_frontend_origin(request, cfg, state_origin)
+    if error or not code:
+        reason = error or "GitHub authorization did not return an authorization code."
+        return RedirectResponse(f"{frontend}/auth/callback?{urlencode({'error': reason})}")
+
+    redirect_uri = _resolve_oauth_redirect_uri("github", request, cfg)
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         # Exchange code for access token
@@ -329,5 +475,4 @@ async def github_oauth_callback(
     await cache.invalidate_user_caches(user.id)
 
     jwt_token = create_access_token(user.id, user.email)
-    frontend = cfg.frontend_url.rstrip("/")
-    return RedirectResponse(f"{frontend}/auth/callback?token={jwt_token}")
+    return RedirectResponse(f"{frontend}/auth/callback?{urlencode({'token': jwt_token})}")

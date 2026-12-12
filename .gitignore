@@ -35,6 +35,7 @@ share/python-wheels/
 # Virtual Environments
 .venv/
 venv/
+win_venv/
 ENV/
 env/
 env.bak/
@@ -95,3 +96,7 @@ Thumbs.db
 scratch/
 .agents/
 skills-lock.json
+
+.gemini/
+
+.impeccable/

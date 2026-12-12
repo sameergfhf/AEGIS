@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from app.database import get_db
 from app.main import app
 from app.models.scan import Scan
 from app.schemas import ScoreResult, TestResult
@@ -400,6 +401,26 @@ async def test_scan_selected_alternatives_with_isolation():
 
 # ── 7. API Endpoints Integration ────────────────────────────────────────────────
 
+def _mock_guest_scan_db(scan_id: str):
+    mock_scan = Scan(
+        id=scan_id,
+        url="https://api.example.com",
+        hostname="api.example.com",
+        status="completed",
+        user_id=None,
+        workspace_id=None,
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_scan
+    mock_db = AsyncMock()
+    mock_db.execute.return_value = mock_result
+
+    async def _override_get_db():
+        yield mock_db
+
+    return _override_get_db
+
+
 @pytest.mark.asyncio
 async def test_api_route_scan_alternatives():
     """Test POST /api/scans/{scan_id}/alternatives/scan endpoint."""
@@ -434,19 +455,23 @@ async def test_api_route_scan_alternatives():
         }]
     }
 
-    with patch("app.services.alternative_scan_service.scan_selected_alternatives", new_callable=AsyncMock, return_value=mock_scan_data):
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            resp = await client.post(
-                "/api/scans/test-route-scan/alternatives/scan",
-                json={"alternative_ids": ["openai-api"]},
-            )
-            assert resp.status_code == 200
-            data = resp.json()
-            assert data["scan_id"] == "test-route-scan"
-            assert data["total_scanned"] == 1
-            assert data["results"][0]["alternative_id"] == "openai-api"
-            assert data["results"][0]["assessment_score"] == 92.5
+    app.dependency_overrides[get_db] = _mock_guest_scan_db("test-route-scan")
+    try:
+        with patch("app.services.alternative_scan_service.scan_selected_alternatives", new_callable=AsyncMock, return_value=mock_scan_data):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await client.post(
+                    "/api/scans/test-route-scan/alternatives/scan",
+                    json={"alternative_ids": ["openai-api"]},
+                )
+                assert resp.status_code == 200
+                data = resp.json()
+                assert data["scan_id"] == "test-route-scan"
+                assert data["total_scanned"] == 1
+                assert data["results"][0]["alternative_id"] == "openai-api"
+                assert data["results"][0]["assessment_score"] == 92.5
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.mark.asyncio
@@ -483,11 +508,15 @@ async def test_api_route_list_alternative_scans():
         }]
     }
 
-    with patch("app.services.alternative_scan_service.get_alternative_scans", new_callable=AsyncMock, return_value=mock_list_data):
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as client:
-            resp = await client.get("/api/scans/test-route-scan/alternatives/scans")
-            assert resp.status_code == 200
-            data = resp.json()
-            assert len(data["results"]) == 1
-            assert data["results"][0]["alternative_id"] == "openai-api"
+    app.dependency_overrides[get_db] = _mock_guest_scan_db("test-route-scan")
+    try:
+        with patch("app.services.alternative_scan_service.get_alternative_scans", new_callable=AsyncMock, return_value=mock_list_data):
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                resp = await client.get("/api/scans/test-route-scan/alternatives/scans")
+                assert resp.status_code == 200
+                data = resp.json()
+                assert len(data["results"]) == 1
+                assert data["results"][0]["alternative_id"] == "openai-api"
+    finally:
+        app.dependency_overrides.clear()

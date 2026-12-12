@@ -5,10 +5,19 @@ import pytest
 from app.security.url_validation import resolve_and_validate, URLValidationError
 
 
-def test_valid_https_url():
+def test_valid_https_url(monkeypatch):
+    import socket
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ],
+    )
     url, ip = resolve_and_validate("https://httpbin.org/get")
     assert url.startswith("https://")
-    assert ip  # Some IP was returned
+    assert ip == "93.184.216.34"
 
 
 def test_blocks_http_loopback():
@@ -59,3 +68,10 @@ def test_rejects_missing_hostname():
 def test_blocks_raw_private_ip_in_url():
     with pytest.raises(URLValidationError, match="blocked"):
         resolve_and_validate("https://172.16.0.1/api")
+
+
+def test_blocks_ipv4_mapped_ipv6_loopback_and_metadata():
+    with pytest.raises(URLValidationError, match="blocked"):
+        resolve_and_validate("http://[::ffff:127.0.0.1]/secret")
+    with pytest.raises(URLValidationError, match="blocked"):
+        resolve_and_validate("http://[::ffff:169.254.169.254]/latest/meta-data/")

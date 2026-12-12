@@ -88,12 +88,11 @@ async def create_operation_scan(
         path param issues, SSRF rejection, destructive without confirmation).
     """
     # ── 1. Look up spec in cache ─────────────────────────────────────────────
-    cache_entry = openapi_service.get_cached_spec(request.spec_id)
+    cache_entry = await openapi_service.get_cached_spec_async(request.spec_id)
     if cache_entry is None:
         raise ValueError(
-            f"Specification '{request.spec_id}' was not found in the server cache. "
-            "Re-import the specification using the API Spec Analyzer, then try again. "
-            "(Specifications are held in memory and are cleared on server restart.)"
+            f"Specification '{request.spec_id}' was not found in the server cache or has expired. "
+            "Re-import the specification using the API Spec Analyzer, then try again."
         )
 
     raw_spec: Dict[str, Any] = cache_entry["raw"]
@@ -164,18 +163,21 @@ async def create_operation_scan(
     }
 
     # ── 7. Create Scan ORM record ─────────────────────────────────────────────
+    from datetime import datetime, timezone
+
     scan_id = str(uuid.uuid4())
     scan = Scan(
         id=scan_id,
         url=validated_url,
         hostname=hostname,
         status="pending",
+        started_at=datetime.now(timezone.utc),
         user_id=user_id,
         user_email=user_email,
         workspace_id=request.workspace_id,
     )
-    async with db.begin():
-        db.add(scan)
+    db.add(scan)
+    await db.commit()
 
     # ── 8. Dispatch scan pipeline (background) ───────────────────────────────
     # NOTE: The caller (route handler) is responsible for wrapping this in a

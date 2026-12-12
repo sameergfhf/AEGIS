@@ -137,6 +137,20 @@ npm run dev
 - **Backend API:** `http://localhost:8000`
 - **Interactive Swagger Docs:** `http://localhost:8000/docs`
 
+### 5. Docker Compose (Full Stack + Redis)
+
+1. **Using Neon PostgreSQL (`backend/.env`) + containerized Redis, Backend, and Frontend (port 80):**
+   ```bash
+   docker compose up --build
+   ```
+   - **Frontend (Nginx + WebSocket proxy):** `http://localhost`
+   - **Backend API:** `http://localhost:8000`
+
+2. **Using a local PostgreSQL container (`schema.sql` auto-initialized) instead of Neon:**
+   ```bash
+   docker compose --profile local-db -f docker-compose.yml -f docker-compose.local-db.yml up --build
+   ```
+
 ---
 
 ## Latency & Scanning Pipeline
@@ -191,9 +205,12 @@ AEGIS strictly prevents Server-Side Request Forgery:
 ## Quality Assurance & Testing
 
 ```bash
-# Run Backend Pytest suite
+# Run Backend Pytest suite (offline/unit tests)
 cd backend
 pytest
+
+# Run live integration tests against a running backend on localhost:8000
+AEGIS_RUN_LIVE_TESTS=1 pytest -m live
 
 # Run Frontend Production Build & TypeScript check
 cd frontend

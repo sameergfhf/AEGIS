@@ -1,0 +1,22 @@
+{
+  "specVersion": "0.91",
+  "host": {
+    "displayName": "AEGIS",
+    "identifier": "aegis.local"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:aegis.local:api:security-scanner",
+      "displayName": "AEGIS Public API Security Scanner",
+      "type": "application/openapi+json",
+      "url": "http://localhost:3000/api/openapi.json",
+      "description": "Read-only API security posture evaluation covering TLS, headers, leakage, and domain reputation.",
+      "capabilities": [
+        "TLSInspection",
+        "SecurityHeaderAudit",
+        "LeakageDetection",
+        "ThreatReputationLookup"
+      ]
+    }
+  ]
+}

@@ -44,11 +44,8 @@ _BLOCKED_NETWORKS: List[ipaddress.IPv4Network | ipaddress.IPv6Network] = [
     ipaddress.ip_network("240.0.0.0/4"),
     # Unique local (IPv6 private)
     ipaddress.ip_network("fc00::/7"),
-    # AWS metadata service
+    # Cloud metadata services
     ipaddress.ip_network("169.254.169.254/32"),
-    # GCP metadata service
-    ipaddress.ip_network("169.254.169.254/32"),
-    # Azure metadata service
     ipaddress.ip_network("168.63.129.16/32"),
 ]
 
@@ -60,10 +57,32 @@ class URLValidationError(ValueError):
     """Raised when a submitted URL fails security validation."""
 
 
+def _is_single_ip_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        return True
+    return any(ip in net for net in _BLOCKED_NETWORKS)
+
+
 def _is_ip_blocked(addr: str) -> bool:
     try:
         ip = ipaddress.ip_address(addr)
-        return any(ip in net for net in _BLOCKED_NETWORKS)
+        if _is_single_ip_blocked(ip):
+            return True
+        if isinstance(ip, ipaddress.IPv6Address):
+            if ip.ipv4_mapped and _is_single_ip_blocked(ip.ipv4_mapped):
+                return True
+            if ip.sixtofour and _is_single_ip_blocked(ip.sixtofour):
+                return True
+            if ip.teredo and any(_is_single_ip_blocked(part) for part in ip.teredo):
+                return True
+        return False
     except ValueError:
         return True  # Unparseable — block by default
 

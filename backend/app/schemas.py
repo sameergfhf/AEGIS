@@ -470,6 +470,7 @@ class HealthOut(BaseModel):
     status: str
     version: str
     database: str
+    cache_backend: str = "memory"
     virustotal: str
     google_safe_browsing: Optional[str] = "not_configured"
 

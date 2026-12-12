@@ -303,10 +303,10 @@ async def test_get_operation_without_auth_succeeds(monkeypatch):
     )
     openapi_service._spec_cache[spec_id] = {"raw": SAMPLE_SPEC, "analysis": fake_analysis}
 
-    # Patch SSRF validator to accept petstore URL
-    from app.security import url_validation
+    # Patch SSRF validator on operation_scan_service where it is imported
+    from app.services import operation_scan_service
     monkeypatch.setattr(
-        url_validation,
+        operation_scan_service,
         "resolve_and_validate",
         lambda url: (url, "1.2.3.4"),
     )
@@ -347,9 +347,9 @@ async def test_post_operation_with_body_and_confirmation(monkeypatch):
     )
     openapi_service._spec_cache[spec_id] = {"raw": SAMPLE_SPEC, "analysis": fake_analysis}
 
-    from app.security import url_validation
+    from app.services import operation_scan_service
     monkeypatch.setattr(
-        url_validation,
+        operation_scan_service,
         "resolve_and_validate",
         lambda url: (url, "1.2.3.4"),
     )
@@ -396,9 +396,9 @@ async def test_put_operation_with_path_params_and_body(monkeypatch):
     )
     openapi_service._spec_cache[spec_id] = {"raw": put_spec, "analysis": fake_analysis}
 
-    from app.security import url_validation
+    from app.services import operation_scan_service
     monkeypatch.setattr(
-        url_validation,
+        operation_scan_service,
         "resolve_and_validate",
         lambda url: (url, "1.2.3.4"),
     )
@@ -435,8 +435,8 @@ async def test_auth_header_present_in_scan_kwargs_but_not_in_context(monkeypatch
     )
     openapi_service._spec_cache[spec_id] = {"raw": SAMPLE_SPEC, "analysis": fake_analysis}
 
-    from app.security import url_validation
-    monkeypatch.setattr(url_validation, "resolve_and_validate", lambda url: (url, "1.2.3.4"))
+    from app.services import operation_scan_service
+    monkeypatch.setattr(operation_scan_service, "resolve_and_validate", lambda url: (url, "1.2.3.4"))
 
     req = OperationScanRequest(
         spec_id=spec_id,

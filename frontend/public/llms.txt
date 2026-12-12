@@ -1,0 +1,13 @@
+# AEGIS
+
+> AEGIS performs read-only, evidence-led API security reviews across TLS transport, HTTP response headers, response leakage, and threat reputation, producing a 0-100 posture score and actionable findings.
+
+## Public Pages
+
+- [Home](http://localhost:3000/): Run a public read-only security probe and review methodology, scoring guide, and FAQ.
+- [Operator Sign In](http://localhost:3000/auth): Authenticate or create an operator account to manage scan history, OpenAPI specs, and team workspaces.
+
+## Public Health & API Endpoints
+
+- `GET /api/health`: Service readiness including PostgreSQL, VirusTotal, Safe Browsing, and distributed Redis status.
+- `POST /api/scans`: Initiate a passive, non-destructive public API security assessment.

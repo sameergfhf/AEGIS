@@ -1,5 +1,9 @@
 import axios, { AxiosError } from 'axios';
+import { buildApiUrl, getApiBaseUrl } from '../lib/apiBase';
+import { coalescedGet } from '../lib/inFlight';
 import type {
+  AiStatus,
+  AiTestResult,
   AlternativesResponse,
   AlternativeScanResult,
   AlternativeScansListResponse,
@@ -20,7 +24,7 @@ import type {
 } from '../types';
 
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: getApiBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -29,13 +33,21 @@ const api = axios.create({
 });
 
 export async function listScheduledScans(workspaceId: string): Promise<ScheduledWorkspaceScan[]> {
-  const { data } = await api.get<ScheduledWorkspaceScan[]>('/scheduled-scans', { params: { workspace_id: workspaceId } });
-  return data;
+  return coalescedGet<ScheduledWorkspaceScan[]>(api, '/scheduled-scans', {
+    params: { workspace_id: workspaceId },
+  });
 }
 
 export async function createScheduledScan(input: {
-  workspace_id: string; api_id: string; name: string; url: string; cadence: 'daily' | 'weekly' | 'interval';
-  timezone_name: string; local_time?: string; weekday?: number; interval_minutes?: number;
+  workspace_id: string;
+  api_id: string;
+  name: string;
+  url: string;
+  cadence: 'daily' | 'weekly' | 'interval';
+  timezone_name: string;
+  local_time?: string;
+  weekday?: number;
+  interval_minutes?: number;
 }): Promise<void> {
   await api.post('/scheduled-scans', input);
 }
@@ -44,14 +56,17 @@ export async function setScheduledScanEnabled(id: string, enabled: boolean): Pro
   await api.patch(`/scheduled-scans/${id}`, undefined, { params: { enabled } });
 }
 
+export async function deleteScheduledScan(id: string): Promise<void> {
+  await api.delete(`/scheduled-scans/${id}`);
+}
+
 export async function runScheduledScanNow(id: string): Promise<{ scan_id: string }> {
   const { data } = await api.post<{ scan_id: string }>(`/scheduled-scans/${id}/run`);
   return data;
 }
 
 export async function getScheduledScanExecutions(id: string): Promise<ScheduledScanExecution[]> {
-  const { data } = await api.get<ScheduledScanExecution[]>(`/scheduled-scans/${id}/executions`);
-  return data;
+  return coalescedGet<ScheduledScanExecution[]>(api, `/scheduled-scans/${id}/executions`);
 }
 
 export async function explainFinding(scanId: string, findingId: string): Promise<string> {
@@ -60,8 +75,7 @@ export async function explainFinding(scanId: string, findingId: string): Promise
 }
 
 export async function getWorkspaceAnalytics(workspaceId: string, filters: { date_from?: string; date_to?: string; severity?: string; scan_status?: string } = {}): Promise<WorkspaceAnalyticsData> {
-  const { data } = await api.get<WorkspaceAnalyticsData>(`/workspaces/${workspaceId}/analytics`, { params: filters });
-  return data;
+  return coalescedGet<WorkspaceAnalyticsData>(api, `/workspaces/${workspaceId}/analytics`, { params: filters });
 }
 
 // Attach the bearer token from localStorage
@@ -80,38 +94,77 @@ export async function createScan(
   notes?: string,
   workspaceId?: string | null
 ): Promise<Scan> {
-  const { data } = await api.post<Scan>('/scans', {
-    url,
-    notes,
-    workspace_id: workspaceId || undefined,
-  });
+  const { data } = await api.post<Scan>(
+    '/scans',
+    {
+      url,
+      notes,
+      workspace_id: workspaceId || undefined,
+    },
+    { timeout: 45_000 }
+  );
   return data;
 }
 
 export async function getScan(scanId: string): Promise<Scan> {
-  const { data } = await api.get<Scan>(`/scans/${scanId}`);
-  return data;
+  return coalescedGet<Scan>(api, `/scans/${scanId}`, { timeout: 15_000 });
 }
 
 export async function getFindings(scanId: string): Promise<Finding[]> {
-  const { data } = await api.get<Finding[]>(`/scans/${scanId}/findings`);
-  return data;
+  return coalescedGet<Finding[]>(api, `/scans/${scanId}/findings`);
 }
 
 export async function getVisualizations(scanId: string): Promise<Visualizations> {
-  const { data } = await api.get<Visualizations>(`/scans/${scanId}/visualizations`);
-  return data;
+  return coalescedGet<Visualizations>(api, `/scans/${scanId}/visualizations`);
 }
 
 export function getReportUrl(scanId: string): string {
-  return `/api/scans/${scanId}/report`;
+  return buildApiUrl(`/scans/${scanId}/report`);
+}
+
+export async function downloadReport(scanId: string, filenameFallback?: string): Promise<void> {
+  let response;
+  try {
+    response = await api.get<Blob>(`/scans/${scanId}/report`, {
+      responseType: 'blob',
+      timeout: 30_000,
+    });
+  } catch (error) {
+    if (error instanceof AxiosError && error.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        const parsed = JSON.parse(text) as { detail?: string };
+        if (typeof parsed.detail === 'string' && parsed.detail) {
+          throw new Error(parsed.detail);
+        }
+      } catch (inner) {
+        if (inner instanceof Error && inner.message && !(inner instanceof SyntaxError)) {
+          throw inner;
+        }
+      }
+    }
+    throw error;
+  }
+  const disposition = String(response.headers['content-disposition'] || '');
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || filenameFallback || `aegis-scan-${scanId.slice(0, 8)}.pdf`;
+  const url = window.URL.createObjectURL(response.data);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.URL.revokeObjectURL(url);
+  }
 }
 
 // ── API Category ──────────────────────────────────────────────────────
 
 export async function getApiCategory(scanId: string): Promise<ApiCategoryResult> {
-  const { data } = await api.get<ApiCategoryResult>(`/scans/${scanId}/category`);
-  return data;
+  return coalescedGet<ApiCategoryResult>(api, `/scans/${scanId}/category`);
 }
 
 export async function correctApiCategory(
@@ -123,22 +176,51 @@ export async function correctApiCategory(
 }
 
 export async function listApiCategories(): Promise<string[]> {
-  const { data } = await api.get<{ categories: string[] }>('/categories');
+  const data = await coalescedGet<{ categories: string[] }>(api, '/categories');
   return data.categories;
+}
+
+export async function createApiCategory(
+  category: string
+): Promise<{ category: string; categories: string[]; custom: string[] }> {
+  const { data } = await api.post<{ category: string; categories: string[]; custom: string[] }>(
+    '/categories',
+    { category }
+  );
+  return data;
+}
+
+export async function detectApiCategoryWithAi(scanId: string): Promise<ApiCategoryResult> {
+  const { data } = await api.post<ApiCategoryResult>(
+    `/scans/${scanId}/category/detect`,
+    null,
+    { timeout: 75_000 }
+  );
+  return data;
+}
+
+export async function getAiStatus(): Promise<AiStatus> {
+  return coalescedGet<AiStatus>(api, '/ai/status');
+}
+
+export async function testAiConnection(): Promise<AiTestResult> {
+  const { data } = await api.post<AiTestResult>('/ai/test', null, { timeout: 60_000 });
+  return data;
 }
 
 // ── Similar APIs & Alternatives ───────────────────────────────────────────────
 
 export async function getAlternatives(scanId: string, limit = 10): Promise<AlternativesResponse> {
-  const { data } = await api.get<AlternativesResponse>(`/scans/${scanId}/alternatives`, {
+  return coalescedGet<AlternativesResponse>(api, `/scans/${scanId}/alternatives`, {
     params: { limit },
+    timeout: 65_000,
   });
-  return data;
 }
 
 export async function discoverAlternatives(scanId: string, limit = 10): Promise<AlternativesResponse> {
   const { data } = await api.post<AlternativesResponse>(`/scans/${scanId}/alternatives/discover`, null, {
     params: { limit },
+    timeout: 65_000,
   });
   return data;
 }
@@ -159,27 +241,26 @@ export async function scanAlternativeApis(
 export async function getAlternativeScans(
   scanId: string
 ): Promise<AlternativeScansListResponse> {
-  const { data } = await api.get<AlternativeScansListResponse>(
+  return coalescedGet<AlternativeScansListResponse>(
+    api,
     `/scans/${scanId}/alternatives/scans`
   );
-  return data;
 }
 
 export async function getAlternativeScanDetail(
   scanId: string,
   alternativeId: string
 ): Promise<AlternativeScanResult> {
-  const { data } = await api.get<AlternativeScanResult>(
+  return coalescedGet<AlternativeScanResult>(
+    api,
     `/scans/${scanId}/alternatives/scans/${alternativeId}`
   );
-  return data;
 }
 
 // ── Intelligent API Comparison & Recommendations (Step 4) ───────────────────────
 
 export async function getApiComparison(scanId: string): Promise<ApiComparisonResponse> {
-  const { data } = await api.get<ApiComparisonResponse>(`/scans/${scanId}/comparison`);
-  return data;
+  return coalescedGet<ApiComparisonResponse>(api, `/scans/${scanId}/comparison`);
 }
 
 export async function recalculateApiComparison(
@@ -199,10 +280,9 @@ export async function getScanHistory(
   scope: 'my' | 'workspace' = 'workspace',
   workspaceId?: string | null
 ): Promise<HistoryResponse> {
-  const { data } = await api.get<HistoryResponse>('/scans/history', {
+  return coalescedGet<HistoryResponse>(api, '/scans/history', {
     params: { limit, offset, scope, workspace_id: workspaceId || undefined },
   });
-  return data;
 }
 
 export async function compareScans(
@@ -239,8 +319,7 @@ export async function analyzeSpecFile(file: File): Promise<SpecAnalysis> {
 // ── Health ────────────────────────────────────────────────────────────────────
 
 export async function getHealth(): Promise<HealthStatus> {
-  const { data } = await api.get<HealthStatus>('/health');
-  return data;
+  return coalescedGet<HealthStatus>(api, '/health');
 }
 
 // ── Operation Scan ────────────────────────────────────────────────────────────
@@ -259,6 +338,13 @@ export async function scanOperation(req: OperationScanRequest): Promise<Scan> {
  */
 export function getErrorMessage(error: unknown): string {
   if (error instanceof AxiosError) {
+    if (error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout')) {
+      return 'The request timed out while contacting the server. The scan or service may still be processing in the background.';
+    }
+    if (error.response?.status === 504) {
+      return 'Gateway timeout: the backend server took too long to complete the scan evaluation.';
+    }
+
     const detail = error.response?.data?.detail;
 
     // Pydantic v2 returns an array of {loc, msg, type} objects
@@ -273,7 +359,10 @@ export function getErrorMessage(error: unknown): string {
         .join('\n');
     }
 
-    if (typeof detail === 'string') return detail;
+    if (typeof detail === 'string' && detail) return detail;
+    if (error.response?.status === 502 || error.response?.status === 503) {
+      return 'This analysis service is temporarily unavailable on the server.';
+    }
     return error.message;
   }
   if (error instanceof Error) return error.message;
